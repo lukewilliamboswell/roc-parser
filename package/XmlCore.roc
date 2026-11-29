@@ -2709,19 +2709,16 @@ fold_source_impl = |src, bytes, limits, initial, on_event| {
 		start = $pos
 		leading = bytes.get(start) ?? 0
 		following = bytes.get(start + 1) ?? 0
-		if $open.is_empty() and is_space(leading) {
-			$pos = skip_space(bytes, start)
-			$state = on_event($state, Gap({ start, end: $pos })).map_err(|problem| Rejected(problem, start))?
+		# Ordinary markup does not need the prologue, epilogue, or special
+		# markup checks. Keep their original priority on the other routes.
+		kind = if leading == '<' and !$closed and following != '!' and following != '?' {
+			if (following == '/') EndTag else StartTag
+		} else if $open.is_empty() and is_space(leading) {
+			Space
 		} else if leading == '<' and following == '!' and starts_with_at(bytes, start, "<!--".to_utf8()) {
-			$pos = skip_comment(bytes, start).map_err(|failure| Failed(failure))?
-			value = source_lines(slice_str(src, bytes, start + 4, $pos - 3))
-			$state = on_event($state, Comment({ value, span: { start, end: $pos } })).map_err(|problem| Rejected(problem, start))?
+			CommentTag
 		} else if leading == '<' and following == '?' {
-			$pos = skip_processing_instruction(bytes, start, limits.namespaces).map_err(|failure| Failed(failure))?
-			target = parse_name(src, bytes, start + 2) ?? { val: "", pos: start + 2 }
-			data_start = skip_space(bytes, target.pos)
-			data = source_lines(slice_str(src, bytes, if (data_start < $pos - 2) data_start else $pos - 2, $pos - 2))
-			$state = on_event($state, ProcessingInstruction({ target: target.val, data, span: { start, end: $pos } })).map_err(|problem| Rejected(problem, start))?
+			Instruction
 		} else if $open.is_empty() and $closed {
 			if start == bytes.len() {
 				return Ok($state)
@@ -2737,31 +2734,59 @@ fold_source_impl = |src, bytes, limits, initial, on_event| {
 		} else if $open.is_empty() and leading != '<' {
 			return Err(Failed(XmlFail({ offset: start, problem: RootText })))
 		} else if !$open.is_empty() and leading == '<' and following == '!' and starts_with_at(bytes, start, "<![CDATA[".to_utf8()) {
-			parsed = read_source_cdata(src, bytes, start).map_err(|failure| Failed(failure))?
-			$pos = parsed.pos
-			$state = on_event($state, CData({ value: parsed.val, span: { start, end: $pos } })).map_err(|problem| Rejected(problem, start))?
+			CDataTag
 		} else if !$open.is_empty() and leading != '<' {
-			parsed = read_source_text(src, bytes, start).map_err(|failure| Failed(failure))?
-			$pos = parsed.pos
-			$state = on_event($state, Text({ value: parsed.val, span: { start, end: $pos } })).map_err(|problem| Rejected(problem, start))?
+			TextRun
 		} else if !$open.is_empty() and following == '!' {
 			return Err(Failed(XmlFail({ offset: start, problem: ExpectedMarkupDeclaration })))
-		} else if following == '/' {
-			end_tag = read_end_tag(src, bytes, start, $open.last() ?? { start: 0, end: 0 }).map_err(|failure| Failed(failure))?
-			$pos = end_tag.pos
-			$open = $open.drop_last(1)
-			$closed = $open.is_empty()
-			$state = on_event($state, End({ start, end: $pos })).map_err(|problem| Rejected(problem, start))?
 		} else {
-			check_start(limits, $open.len(), $elements, start).map_err(|failure| Failed(failure))?
-			tag = parse_source_start_tag(src, bytes, start, limits.attributes).map_err(|failure| Failed(failure))?
-			$pos = tag.pos
-			$elements = $elements + 1
-			$state = on_event($state, Start({ name: tag.name, attributes: tag.attributes, attribute_spans: tag.attribute_spans, empty: tag.empty, span: { start, end: $pos } })).map_err(|problem| Rejected(problem, start))?
-			if tag.empty {
+			StartTag
+		}
+		match kind {
+			Space => {
+				$pos = skip_space(bytes, start)
+				$state = on_event($state, Gap({ start, end: $pos })).map_err(|problem| Rejected(problem, start))?
+			}
+			CommentTag => {
+				$pos = skip_comment(bytes, start).map_err(|failure| Failed(failure))?
+				value = source_lines(slice_str(src, bytes, start + 4, $pos - 3))
+				$state = on_event($state, Comment({ value, span: { start, end: $pos } })).map_err(|problem| Rejected(problem, start))?
+			}
+			Instruction => {
+				$pos = skip_processing_instruction(bytes, start, limits.namespaces).map_err(|failure| Failed(failure))?
+				target = parse_name(src, bytes, start + 2) ?? { val: "", pos: start + 2 }
+				data_start = skip_space(bytes, target.pos)
+				data = source_lines(slice_str(src, bytes, if (data_start < $pos - 2) data_start else $pos - 2, $pos - 2))
+				$state = on_event($state, ProcessingInstruction({ target: target.val, data, span: { start, end: $pos } })).map_err(|problem| Rejected(problem, start))?
+			}
+			CDataTag => {
+				parsed = read_source_cdata(src, bytes, start).map_err(|failure| Failed(failure))?
+				$pos = parsed.pos
+				$state = on_event($state, CData({ value: parsed.val, span: { start, end: $pos } })).map_err(|problem| Rejected(problem, start))?
+			}
+			TextRun => {
+				parsed = read_source_text(src, bytes, start).map_err(|failure| Failed(failure))?
+				$pos = parsed.pos
+				$state = on_event($state, Text({ value: parsed.val, span: { start, end: $pos } })).map_err(|problem| Rejected(problem, start))?
+			}
+			EndTag => {
+				end_tag = read_end_tag(src, bytes, start, $open.last() ?? { start: 0, end: 0 }).map_err(|failure| Failed(failure))?
+				$pos = end_tag.pos
+				$open = $open.drop_last(1)
 				$closed = $open.is_empty()
-			} else {
-				$open = $open.append({ start: start + 1, end: start + 1 + tag.name.count_utf8_bytes() })
+				$state = on_event($state, End({ start, end: $pos })).map_err(|problem| Rejected(problem, start))?
+			}
+			StartTag => {
+				check_start(limits, $open.len(), $elements, start).map_err(|failure| Failed(failure))?
+				tag = parse_source_start_tag(src, bytes, start, limits.attributes).map_err(|failure| Failed(failure))?
+				$pos = tag.pos
+				$elements = $elements + 1
+				$state = on_event($state, Start({ name: tag.name, attributes: tag.attributes, attribute_spans: tag.attribute_spans, empty: tag.empty, span: { start, end: $pos } })).map_err(|problem| Rejected(problem, start))?
+				if tag.empty {
+					$closed = $open.is_empty()
+				} else {
+					$open = $open.append({ start: start + 1, end: start + 1 + tag.name.count_utf8_bytes() })
+				}
 			}
 		}
 	}
