@@ -1009,7 +1009,7 @@ def seed_corpus(target: str, corpus_dir: Path) -> None:
 
 
 def fresh_evidence_dir(work: Path) -> Path:
-    """The run's evidence folder, emptied: `roc-fuzz ci` refuses a non-empty one.
+    """The run's evidence folder, emptied: the roc-star runner refuses a non-empty one.
 
     The corpus beside it is kept, so repeated campaigns build on each other.
     """

@@ -1,8 +1,8 @@
 app [target] {
-	fuzz: platform "https://github.com/lukewilliamboswell/roc-fuzz/releases/download/0.7.0/HBigHQhVZWEF2EkLxpYK35u8P6UNsAmPYxpNFTxXK1Br.tar.zst",
 	parser: "../package/main.roc",
+	star: platform "../../roc-fuzz/platform/main.roc",
 }
-import fuzz.Fuzz
+import star.Star
 import AsciidocRawProperty
 import AsciidocStructuredProperty
 import MarkdownDocumentProperty
@@ -17,7 +17,7 @@ import YamlSourceProperty
 import YamlRoundtripProperty
 import YamlBlockProperty
 
-target = Fuzz.suite([
+target = Star.suite([
 	AsciidocRawProperty.target,
 	AsciidocStructuredProperty.target,
 	MarkdownDocumentProperty.target,

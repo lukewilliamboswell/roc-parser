@@ -1,4 +1,5 @@
-import fuzz.Fuzz
+import star.Fuzz
+import star.Star
 import parser.Xml
 import parser.Parser
 
@@ -289,7 +290,7 @@ test! = |bytes| {
 	n = if (bytes.get(1) == Ok(255)) 2048 else [1.U64, 8, 32, 64].get(choice // 7 % 4) ?? 1
 	if choice == 7 {
 		for mode in (0.U64).to(9) {
-			retained = Fuzz.measure!("xml-error-lifetime", || retained_error_payloads(n, mode))
+			retained = Star.measure!("xml-error-lifetime", || retained_error_payloads(n, mode))
 			if retained.stats.exit_live_bytes > retained.stats.entry_live_bytes + 1024 {
 				crash "XML diagnostic retained its source: mode ${mode.to_str()}, held ${retained.stats.exit_live_bytes.to_str()} bytes"
 			}
@@ -301,7 +302,7 @@ test! = |bytes| {
 	}
 
 	if shape == 6 {
-		retained = Fuzz.measure!("xml-stream-owned-name", || retain_name(n))
+		retained = Star.measure!("xml-stream-owned-name", || retain_name(n))
 		if retained.value != "an_element_name_long_enough_to_require_shared_storage" {
 			crash "retained XML name changed"
 		}
@@ -314,7 +315,7 @@ test! = |bytes| {
 		return Fuzz.keep
 	}
 	name = ["xml-stream-elements", "xml-stream-namespaces", "xml-stream-text", "xml-stream-cdata", "xml-stream-comments", "xml-stream-attributes"].get(shape) ?? "xml-stream"
-	measured = Fuzz.measure!(name, || drain(n, shape))
+	measured = Star.measure!(name, || drain(n, shape))
 	expected = match shape {
 		2 => n * 768
 		3 => n * 640

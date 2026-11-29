@@ -164,7 +164,7 @@ See <<glossary-consumption,consumption>>.
 A test that generates many inputs and checks a rule that must hold for every
 one of them, such as "the parser never crashes" or "parsing a rendered value
 gives back the value". This package runs its property tests with coverage
-guidance from the `roc-fuzz` library. See <<property-testing,Property testing>>.
+guidance from the `roc-star` platform. See <<property-testing,Property testing>>.
 
 [#glossary-smuggling]
 == Request smuggling (HTTP)

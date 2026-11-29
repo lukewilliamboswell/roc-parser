@@ -1,4 +1,5 @@
-import fuzz.Fuzz
+import star.Fuzz
+import star.Star
 import parser.Xml
 
 ## Allocation ceilings for reading XML. The first byte chooses a document
@@ -74,13 +75,13 @@ largest_event = |shape| {
 	}
 }
 
-held : Fuzz.Stats -> U64
+held : Star.Stats -> U64
 held = |stats| stats.peak_live_bytes - stats.entry_live_bytes
 
 allowance : U64
 allowance = 8192
 
-within : Fuzz.Stats, U64, { requested : U64, held : U64 } -> Try({}, Str)
+within : Star.Stats, U64, { requested : U64, held : U64 } -> Try({}, Str)
 within = |stats, size, per_byte| {
 	requested = allowance + per_byte.requested * size
 	most = allowance + per_byte.held * size
@@ -117,7 +118,7 @@ test! = |bytes| {
 	n = U8.to_u64(bytes.get(1) ?? 0) + 1
 	input = document(shape, n)
 	size = input.count_utf8_bytes()
-	parsed = Fuzz.measure!("parse_str", || Xml.parse_str(input, {}))
+	parsed = Star.measure!("parse_str", || Xml.parse_str(input, {}))
 	if parsed.value.is_err() {
 		crash "shape ${shape.to_str()} did not parse: ${Str.inspect(parsed.value)}"
 	}
@@ -129,7 +130,7 @@ test! = |bytes| {
 	# A loop over `next` holds the reader's stack (16 bytes a level)
 	# and one event, not the document.
 	depth = if (shape == 9) n * 16 else 2
-	drained = Fuzz.measure!("reader", || Xml.reader(input, { max_depth: depth, max_attributes: n * 16 }).map_ok(drain))
+	drained = Star.measure!("reader", || Xml.reader(input, { max_depth: depth, max_attributes: n * 16 }).map_ok(drain))
 	if drained.value.map_ok(|count| count > 0) != Ok(True) {
 		crash "the reader did not read shape ${shape.to_str()}: ${Str.inspect(drained.value)}"
 	}
@@ -141,7 +142,7 @@ test! = |bytes| {
 	# One namespaced tree costs a bounded multiple of the plain tree: about
 	# twice, measured.
 	if shape == 10 {
-		namespaced = Fuzz.measure!("xmlns", || Xml.Namespaced.parse_str(input, {}))
+		namespaced = Star.measure!("xmlns", || Xml.Namespaced.parse_str(input, {}))
 		if namespaced.value.is_err() or held(namespaced.stats) > allowance + 3 * held(parsed.stats) or namespaced.stats.requested_bytes > allowance + 3 * parsed.stats.requested_bytes {
 			crash "Xml.Namespaced.parse_str held ${held(namespaced.stats).to_str()} bytes and requested ${namespaced.stats.requested_bytes.to_str()}; Xml.parse_str held ${held(parsed.stats).to_str()} and requested ${parsed.stats.requested_bytes.to_str()}"
 		}

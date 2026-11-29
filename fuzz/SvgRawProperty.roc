@@ -1,5 +1,6 @@
 import parser.Parser
-import fuzz.Fuzz
+import star.Fuzz
+import star.Star
 import parser.Svg
 import MarkupCheck
 
@@ -12,7 +13,7 @@ test! = |bytes| {
 		Ok(text) => text
 		Err(_) => return Fuzz.reject
 	}
-	measured = Fuzz.measure!("parse", || Svg.parse_fragment(input, { allow_unknown_elements: True, allow_unknown_attributes: True, check_values: False }))
+	measured = Star.measure!("parse", || Svg.parse_fragment(input, { allow_unknown_elements: True, allow_unknown_attributes: True, check_values: False }))
 	# Fifteen work units per byte cannot exhaust XML parsing, but exercise
 	# the compatibility route retained for custom work budgets below sixteen.
 	legacy = Svg.parse_fragment(input, { allow_unknown_elements: True, allow_unknown_attributes: True, check_values: False, max_work_per_byte: 15 })

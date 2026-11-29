@@ -1,8 +1,8 @@
 app [target] {
-	fuzz: platform "https://github.com/lukewilliamboswell/roc-fuzz/releases/download/0.7.0/HBigHQhVZWEF2EkLxpYK35u8P6UNsAmPYxpNFTxXK1Br.tar.zst",
 	parser: "../package/main.roc",
+	star: platform "../../roc-fuzz/platform/main.roc",
 }
-import fuzz.Fuzz
+import star.Star
 import ParserCombinatorsProperty
 import ValidateProperty
 import StringPrimitivesProperty
@@ -12,7 +12,7 @@ import RocSyntaxStructuredProperty
 import RocSyntaxSpansProperty
 import RocSyntaxSpanModelProperty
 
-target = Fuzz.suite([
+target = Star.suite([
 	ParserCombinatorsProperty.target,
 	ValidateProperty.target,
 	StringPrimitivesProperty.target,

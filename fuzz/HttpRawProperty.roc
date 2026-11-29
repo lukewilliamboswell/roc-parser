@@ -1,4 +1,4 @@
-import fuzz.Fuzz
+import star.Fuzz
 import HttpCheck
 
 ## Arbitrary bytes, including invalid UTF-8 as a network peer may send them,

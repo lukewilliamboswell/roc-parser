@@ -1,4 +1,5 @@
-import fuzz.Fuzz
+import star.Fuzz
+import star.Star
 import parser.JsonValue
 import parser.Parser
 
@@ -214,8 +215,8 @@ test! = |bytes| {
 	count = [1.U64, 32, 64, 2048].get(choice // 6 % 4) ?? 1
 	format = if (choice % 2 == 0) Ndjson else Array
 	operation = choice // 2 % 3
-	small = Fuzz.measure!("json-stream-small", || run!(32, format, operation))
-	large = Fuzz.measure!("json-stream-large", || run!(count, format, operation))
+	small = Star.measure!("json-stream-small", || run!(32, format, operation))
+	large = Star.measure!("json-stream-large", || run!(count, format, operation))
 	if small.value != expected(32, format, operation) or large.value != expected(count, format, operation) {
 		crash "JSON ceiling pipeline lost values or bytes: got ${small.value.to_str()},${large.value.to_str()} expected ${expected(32, format, operation).to_str()},${expected(count, format, operation).to_str()}"
 	}
@@ -234,7 +235,7 @@ test! = |bytes| {
 		crash "JSON allocation traffic exceeded its linear ceiling"
 	}
 	if choice == 24 or choice == 25 {
-		retained = Fuzz.measure!("json-retained-source", || retain_sample(format, choice))
+		retained = Star.measure!("json-retained-source", || retain_sample(format, choice))
 		if retained.value != "${choice.to_str()}${Str.repeat("t", 30)}" {
 			crash "retained JSON value changed"
 		}
@@ -246,7 +247,7 @@ test! = |bytes| {
 		size = 4096 + choice
 		# Keep the size dependent on runtime input so the pure pipeline is
 		# measured rather than evaluated as a compile-time constant.
-		fragmented = Fuzz.measure!("json-one-byte-record", || fragmented_sample(size))
+		fragmented = Star.measure!("json-one-byte-record", || fragmented_sample(size))
 		if fragmented.value != size or fragmented.stats.requested_bytes > 65_536 + 64 * size {
 			crash "fragmented JSON record allocation grew quadratically"
 		}

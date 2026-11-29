@@ -1,8 +1,9 @@
 app [target] {
-	fuzz: platform "https://github.com/lukewilliamboswell/roc-fuzz/releases/download/0.7.0/HBigHQhVZWEF2EkLxpYK35u8P6UNsAmPYxpNFTxXK1Br.tar.zst",
 	parser: "../package/main.roc",
+	star: platform "../../roc-fuzz/platform/main.roc",
 }
-import fuzz.Fuzz
+import star.Fuzz
+import star.Star
 import parser.Yaml
 
 ## Diagnostic only: `measure` reports the allocations of one UTF-8 YAML input.
@@ -10,7 +11,7 @@ import parser.Yaml
 test! : List(U8) => Fuzz.Outcome
 test! = |bytes| {
 	input = Str.from_utf8(bytes) ?? ""
-	_measured = Fuzz.measure!("parse", || Yaml.parse_str(input, {}))
+	_measured = Star.measure!("parse", || Yaml.parse_str(input, {}))
 	Fuzz.keep
 }
 

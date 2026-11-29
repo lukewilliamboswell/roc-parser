@@ -1,4 +1,4 @@
-import fuzz.Fuzz
+import star.Fuzz
 import parser.Yaml
 
 ## Every byte, including invalid UTF-8 and partial edits, remains displayable.

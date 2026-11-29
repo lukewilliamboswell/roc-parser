@@ -1,9 +1,10 @@
 app [target] {
-	fuzz: platform "https://github.com/lukewilliamboswell/roc-fuzz/releases/download/0.7.0/HBigHQhVZWEF2EkLxpYK35u8P6UNsAmPYxpNFTxXK1Br.tar.zst",
 	parser: "../../package/main.roc",
+	star: platform "../../../roc-fuzz/platform/main.roc",
 }
 
-import fuzz.Fuzz
+import star.Fuzz
+import star.Star
 import parser.CSV
 import parser.HTTP
 import parser.JsonValue
@@ -15,13 +16,13 @@ import parser.Yaml
 
 ## Allocation counter for scripts/bench.py --allocations; never a fuzz target.
 ## The input's first line names the format and the rest is the document. The
-## target parses once inside Fuzz.measure!, and `measure` reports the count.
+## target parses once inside Star.measure!, and `measure` reports the count.
 test! : List(U8) => Fuzz.Outcome
 test! = |bytes| {
 	{ before, after } = bytes.split_first('\n') ?? { before: [], after: [] }
 	format = Str.from_utf8(before) ?? ""
 	input = Str.from_utf8(after) ?? ""
-	_measured = Fuzz.measure!("parse", || parse(format, input))
+	_measured = Star.measure!("parse", || parse(format, input))
 	Fuzz.keep
 }
 

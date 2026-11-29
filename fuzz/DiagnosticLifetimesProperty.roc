@@ -1,4 +1,5 @@
-import fuzz.Fuzz
+import star.Fuzz
+import star.Star
 import parser.CSV
 import parser.JsonValue
 import parser.Parser
@@ -102,7 +103,7 @@ test! : List(U8) => Fuzz.Outcome
 test! = |bytes| {
 	mode = (bytes.first() ?? 0) % 14
 	size = [0.U64, 64, 4096, 65536, 262144].get((bytes.last() ?? 0).to_u64() % 5) ?? 0
-	measured = Fuzz.measure!("native-diagnostic-payload", || observe(mode, size))
+	measured = Star.measure!("native-diagnostic-payload", || observe(mode, size))
 	if measured.stats.exit_live_bytes > measured.stats.entry_live_bytes + 8192 {
 		crash "a small diagnostic payload retained its discarded source"
 	}

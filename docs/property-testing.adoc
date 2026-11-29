@@ -25,6 +25,11 @@ which CI uses too. Every command below uses that compiler:
 export ROC=/path/to/roc_nightly/roc
 ----
 
+The targets name the roc-star platform by a local path until it is released:
+check out https://github.com/lukewilliamboswell/roc-star[roc-star] as
+`../roc-fuzz`, beside this repository, and build its native host as that
+repository describes.
+
 == Why property tests
 
 An `expect` test checks one input that somebody thought of. Parsers fail on the
@@ -32,7 +37,7 @@ inputs nobody thought of: a carriage return on its own, a quote in the middle
 of a field, 100,000 nested brackets. A property test states something that must
 hold for _every_ input, and a fuzzer searches for an input where it does not.
 
-The fuzzer is https://github.com/lukewilliamboswell/roc-fuzz[roc-fuzz], a Roc
+The fuzzer is https://github.com/lukewilliamboswell/roc-star[roc-star], a Roc
 platform that embeds libFuzzer. It is coverage guided: it keeps inputs that
 reach new code and mutates them further, so it finds deep paths far faster than
 random input would. The targets are library quality tests, not a security
@@ -59,7 +64,7 @@ checks; moving assertions out of the repository is not a substitute for them.
 == Three kinds of target
 
 Each `fuzz/*Property.roc` module owns one property. The `*Properties.roc`
-applications use roc-fuzz 0.7.0 `Fuzz.suite` to group independent properties into
+applications use roc-star's `Star.suite` to group independent properties into
 shared executables. Markup has a local suite; allocation checks that require a
 different compiler profile retain separate executables. Each property
 retains its name, examples, corpus and reports; selection happens through the
@@ -102,7 +107,7 @@ The XML pull reader and namespaces have their own raw targets:
   prefixes and with a table of fresh ones.
 
 `xml-ceilings` is a measuring target: two bytes choose a document shape and
-size, and `Fuzz.measure!` requires the allocator traffic and held bytes of
+size, and `Star.measure!` requires the allocator traffic and held bytes of
 `Xml.parse_str`, a loop over `Xml.Reader.next` and `Xml.Namespaced.parse_str` to stay
 under ceilings linear in the document (and, for the reader, in its depth). Its
 22 declared examples are a small and a large document of each shape, and its
@@ -130,7 +135,7 @@ builds a random combinator expression and compares the real parser with a
 small reference interpreter of the documented semantics.
 
 Seeded targets (`csv`, `xml`, `yaml`, `http-request`, `http-response`):: The
-original targets read a string through roc-fuzz's `Fuzz.str` generator. They
+original targets read a string through roc-star's `Fuzz.str` generator. They
 start from reviewable seeds in `fuzz/seeds/<name>.json`, which the runner
 encodes for `Fuzz.str` at run time, and use the token lists in
 `fuzz/dictionaries/` to mutate towards real syntax. Seed strings are limited to
@@ -210,7 +215,7 @@ The last lines of the output are the target's summary and its report:
 [source,text]
 ----
 csv: passed; baseline not_checked; examples 0; exploration passed (attempted 200, accepted 200, rejected 0)
-Report: .roc-fuzz/reports/934809-521896414/report.json
+Report: .roc-star/reports/934809-521896414/report.json
 ----
 
 Run a longer, time-bounded campaign on the target closest to your change. The
@@ -225,9 +230,6 @@ scripts/fuzz.roc campaign markdown-inline-ast --seconds 600
 `--max-input-size`, `--timeout` and `--memory-limit` override a target's
 registered bounds, and `--no-build` reuses the family's verified binary from
 the last run. A family name such as `Records` selects all its properties.
-`--platform PATH` replaces the released roc-fuzz platform with a local entry
-point for upstream development; its sources and native host enter the build
-identity.
 
 The runner keeps everything under `.roc-parser-tmp/fuzz/`:
 
@@ -277,7 +279,7 @@ Output (the last line):
 "a"
 ----
 
-Each command writes a report under a `.roc-fuzz/` directory, which Git ignores.
+Each command writes a report under a `.roc-star/` directory, which Git ignores.
 
 == Add a regression
 

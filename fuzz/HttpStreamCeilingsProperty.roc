@@ -1,5 +1,6 @@
 import parser.Parser
-import fuzz.Fuzz
+import star.Fuzz
+import star.Star
 import parser.HTTP
 
 ## Source chunks are constructed on demand inside the measured region, and
@@ -80,7 +81,7 @@ test! = |bytes| {
 		n = [256.U64, 1024, 4096, 8192].get(choice // 2 % 4) ?? 256
 		many = choice % 2 == 1
 		for fragmented in [False, True] {
-			measured = Fuzz.measure!("http-metadata", || drain_metadata(n, many, fragmented))
+			measured = Star.measure!("http-metadata", || drain_metadata(n, many, fragmented))
 			if measured.value != (if (many) n + 1 else 2) {
 				crash "HTTP metadata lost headers"
 			}
@@ -96,7 +97,7 @@ test! = |bytes| {
 	}
 	n = [1.U64, 32, 256, 2048].get(choice // 2 % 4) ?? 1
 	bodies = choice % 2 == 0
-	measured = Fuzz.measure!("http-stream", || drain(n, bodies))
+	measured = Star.measure!("http-stream", || drain(n, bodies))
 	if measured.value != (if (bodies) n * 1024 else n) {
 		crash "HTTP stream lost body bytes or messages"
 	}

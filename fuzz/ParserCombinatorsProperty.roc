@@ -1,4 +1,4 @@
-import fuzz.Fuzz
+import star.Fuzz
 import parser.Parser
 
 ## Combinator model property: bytes decode into a random combinator expression

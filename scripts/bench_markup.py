@@ -138,7 +138,7 @@ def main(argv=None):
     parser.add_argument('--repetitions', type=int, default=3)
     parser.add_argument('--target-ms', type=float, default=20)
     parser.add_argument('--check-scaling', action='store_true')
-    parser.add_argument('--allocations', action='store_true', help='build the local roc-fuzz diagnostic and retain full named allocation observations')
+    parser.add_argument('--allocations', action='store_true', help='build the local roc-star diagnostic and retain full named allocation observations')
     parser.add_argument('--families', nargs='*')
     parser.add_argument('--compile-literals', action='store_true', help='measure checked-literal versus runtime-input compilation and artifact size separately')
     parser.add_argument('--compile-repetitions', type=int, default=1)
@@ -182,7 +182,7 @@ def main(argv=None):
               'build_flags': [], 'compiler_build_mode': args.compiler_build_mode, 'binary_sha256': hashlib.sha256(binary.read_bytes()).hexdigest(),
               'source_sha256': source_before, 'source_stable': True, 'compiler_sha256': hashlib.sha256(Path(shutil.which(args.roc) or args.roc).read_bytes()).hexdigest(), 'compile_records': compile_records, 'machine': platform.platform(),
               'records': records, 'scaling_failures': failures,
-              'limits': 'Local wall-clock scaling observations are not a proof of asymptotic bounds. Allocation ceilings are checked by the markup-limits roc-fuzz target.'}
+              'limits': 'Local wall-clock scaling observations are not a proof of asymptotic bounds. Allocation ceilings are checked by the markup-limits roc-star target.'}
     (args.work / 'results.json').write_text(json.dumps(report, indent=2) + '\n')
     return int(args.check_scaling and bool(failures))
 

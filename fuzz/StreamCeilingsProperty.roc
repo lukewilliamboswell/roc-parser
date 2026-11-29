@@ -1,4 +1,5 @@
-import fuzz.Fuzz
+import star.Fuzz
+import star.Star
 import parser.Parser
 step : U64, List(U8), Parser.InputEnd -> Parser.Step(U64, U8, [])
 step = |state, bytes, end| match bytes.first() {
@@ -30,7 +31,7 @@ drain = |count| {
 
 test! = |bytes| {
 	count = [1.U64, 32, 256, 2048].get((bytes.first() ?? 0).to_u64() % 4) ?? 1
-	measured = Fuzz.measure!("shared-stream", || drain(count))
+	measured = Star.measure!("shared-stream", || drain(count))
 	if measured.value != count * 8 {
 		crash "stream lost items"
 	}

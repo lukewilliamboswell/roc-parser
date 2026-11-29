@@ -1,4 +1,5 @@
-import fuzz.Fuzz
+import star.Fuzz
+import star.Star
 import parser.CSV
 import parser.Parser
 
@@ -59,7 +60,7 @@ test! = |bytes| {
 	choice = (bytes.first() ?? 0).to_u64()
 	if choice == 255 {
 		for unknown_tag in [False, True] {
-			measured = Fuzz.measure!(if (unknown_tag) "csv-unknown-tag-retained" else "csv-expected-value-retained", || retain_error(262_144 + choice, unknown_tag))
+			measured = Star.measure!(if (unknown_tag) "csv-unknown-tag-retained" else "csv-expected-value-retained", || retain_error(262_144 + choice, unknown_tag))
 			valid = match measured.value.problem {
 				ExpectedValue({ expected: U64, source }) => !unknown_tag and source.bytes == Str.repeat("x", 40).to_utf8() and source.total_bytes == 262_144 + choice
 				UnknownTag(source) => unknown_tag and source.bytes == Str.repeat("x", 40).to_utf8() and source.total_bytes == 262_144 + choice
@@ -77,7 +78,7 @@ test! = |bytes| {
 	n = choice // 3 + 1
 	records = if (shape == 1) 4 else n * 32
 	field_bytes = if (shape == 0) 32 else n * 256
-	measured = Fuzz.measure!("csv-stream", || drain(records, field_bytes, shape == 2))
+	measured = Star.measure!("csv-stream", || drain(records, field_bytes, shape == 2))
 	if measured.value.records != records {
 		crash "lost records"
 	}

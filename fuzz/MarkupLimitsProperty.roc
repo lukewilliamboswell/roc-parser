@@ -1,4 +1,5 @@
-import fuzz.Fuzz
+import star.Fuzz
+import star.Star
 import parser.Markup
 import parser.Html
 import MarkupCheck
@@ -14,7 +15,7 @@ test! = |bytes| {
 	input = Str.concat(Str.repeat("<g id='x'>", depth), Str.repeat("</g>", depth))
 	max_source_bytes = if ((bytes.get(4) ?? 0) % 2 == 0) input.count_utf8_bytes() else input.count_utf8_bytes() - 1
 	within = depth <= max_depth and depth <= max_elements and max_attributes >= 1 and input.count_utf8_bytes() <= max_source_bytes
-	measured = Fuzz.measure!("parse", || Markup.parse_xml(input, { max_depth, max_elements, max_attributes, max_source_bytes }))
+	measured = Star.measure!("parse", || Markup.parse_xml(input, { max_depth, max_elements, max_attributes, max_source_bytes }))
 	legacy = Markup.parse_xml(input, { max_depth, max_elements, max_attributes, max_source_bytes, max_work_per_byte: 15 })
 	if measured.value != legacy {
 		crash "XML parser routes disagree on the configured resource limits"
@@ -50,7 +51,7 @@ test! = |bytes| {
 		{ source: "<table><b><i><div>x</b>y</i>", elements: 7.U64 },
 	]
 	case = cases.get(U8.to_u64(bytes.get(5) ?? 0) % cases.len()) ?? { source: "", elements: 0.U64 }
-	html = Fuzz.measure!("html-adoption", || Html.parse_fragment(case.source, { recovery: Browser, max_elements }))
+	html = Star.measure!("html-adoption", || Html.parse_fragment(case.source, { recovery: Browser, max_elements }))
 	match html.value {
 		Ok(fragment) => {
 			if max_elements < case.elements {

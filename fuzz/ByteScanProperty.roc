@@ -1,4 +1,4 @@
-import fuzz.Fuzz
+import star.Fuzz
 import parser.Parser
 
 ## The vector byte scanners agree with a byte-at-a-time reference:

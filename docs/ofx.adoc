@@ -98,10 +98,10 @@ our writers through external readers, and the independent ofxtools XML writer
 through our reader. `campaign --smoke`, `campaign --seconds N --seed S`,
 `corpus DIR`, and `replay REPRO.json` support reproducible exploration.
 
-The `ofx-raw`, `ofx-stream`, `ofx-roundtrip`, and `ofx-malformed` roc-fuzz targets
+The `ofx-raw`, `ofx-stream`, `ofx-roundtrip`, and `ofx-malformed` roc-star targets
 check source bytes, chunk schedules, independent generated models, incremental
 reader/writer pipelines, and safe recovery. `ofx-ceilings` creates distinct
-chunks inside `Fuzz.measure!` and discards events immediately. Its small/large
+chunks inside `Star.measure!` and discards events immediately. Its small/large
 examples hold chunk size, record size, and depth fixed while increasing record
 count, enforcing constant peak retained memory and linear allocator traffic.
 
