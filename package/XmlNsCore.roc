@@ -1898,6 +1898,10 @@ source_unbind_to = |bound, mark| {
 
 resolve_source_start : SourceBound, Str, List(XmlCore.Attribute), List(XmlCore.SourceSpan) -> Try({ bound : SourceBound, name : XmlNsCore.Name, attributes : List(XmlNsCore.SourceAttribute) }, XmlNsCore.Problem)
 resolve_source_start = |bound, written, attributes, spans| {
+	if attributes.is_empty() {
+		name = source_element_name(bound, written)?
+		return Ok({ bound, name, attributes: [] })
+	}
 	if has_declaration(attributes) {
 		resolved = resolve_start({ entries: bound.entries, active: Box.unbox(bound.active), frames: [], names: [] }, written, attributes)?
 		ordered_attributes = ordered_source_attributes(attributes, spans, resolved.attributes, resolved.bindings)
@@ -2500,4 +2504,20 @@ expect {
 	invalid = [":", "a:", ":a", "p:c:d", "p:0a", "p:-", "p:.", "p:·a", "p:\u(300)a", "p:\u(36F)a", "p:\u(203F)a", "p:\u(2040)a"]
 	valid.all(|(name, prefix, local)| split_qname(name) == Ok({ prefix, local }))
 		and invalid.all(|name| split_qname(name) == Err(NotAQName(name)))
+}
+
+expect {
+	source = "<a xmlns='urn:default' xmlns:p='urn:prefixed'><t>plain</t><p:t/><b xmlns=''><t/></b><t/></a>"
+	bytes = source.to_utf8()
+	starts = XmlNsCore.fold_source(
+		source,
+		{},
+		[],
+		|collected, event| match event {
+			Start({ attributes: [], name, span, empty }) =>
+				collected.append((name.namespace, name.local, name.prefix, Str.from_utf8_lossy(bytes.sublist({ start: span.start, len: span.end - span.start })), empty))
+			_ => collected
+		},
+	)?
+	starts == [(Uri("urn:default"), "t", Unprefixed, "<t>", False), (Uri("urn:prefixed"), "t", Prefix("p"), "<p:t/>", True), (NoNamespace, "t", Unprefixed, "<t/>", True), (Uri("urn:default"), "t", Unprefixed, "<t/>", True)]
 }
