@@ -23,6 +23,9 @@ release being prepared.
 
 == Release candidates
 
+Read the {src}/docs/releases/8.0.0-rc.1.adoc[8.0.0-rc.1 preview notes] for
+prepared XML projection and source-reader improvements.
+
 Read the {src}/docs/releases/6.0.0-rc.5.adoc[6.0.0-rc.5 preview notes] for
 November 18 compiler compatibility and native contributor tooling.
 

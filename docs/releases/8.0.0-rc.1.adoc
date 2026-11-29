@@ -1,0 +1,27 @@
+= roc-parser 8.0.0-rc.1
+
+== Upgrade impact
+
+This preview preserves the 7.0.0 package modules and adds an XML reader
+projection for consumers that can construct their results while parsing.
+The release uses the next major version because Roc's compatibility checker
+cannot extract the published 7.0.0 API. That API references the hidden
+`JsonWorkspace` type.
+
+== XML reader
+
+* Prepare namespace-resolved projections that deliver leaf values directly.
+* Reuse validated tag name ranges and leaf lookahead.
+* Route ordinary XML source events directly and streamline attribute-free
+  namespace resolution and one-byte names.
+
+The existing readers keep their limits, namespace rules and diagnostics.
+
+The package was built and tested with Roc `nightly-2026-11-25-d5a4f1e`.
+
+== Use this release
+
+[source,roc]
+----
+parser: "{package-url}",
+----
