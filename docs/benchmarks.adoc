@@ -467,6 +467,43 @@ that it came from `/nix/store`.
 Without Nix, install the toolchains yourself and run `scripts/bench.py` as
 shown in <<benchmarks>>; the report records every version either way.
 
+[#benchmarks-growth]
+== Measure how a cost grows
+
+The comparison above measures fixed documents. To see how a parser's cost
+grows with the size of its input, use the roc-star workloads in
+link:{src}/bench/workloads[`bench/workloads/`]:
+
+`combinators.roc`:: The generic combinators: `many` over single bytes,
+`sep_by`, `one_of` with a growing number of alternatives, recursion through
+`lazy`, `alt` backtracking after a long prefix, a failing parse at the end of
+the input, `chomp_until` and `span`.
+`formats.roc`:: Each format parser on documents of doubling size, including
+the shapes of the `pathological` documents in `scripts/bench.py` (deep
+nesting, many attributes or keys, long escaped strings, unclosed emphasis,
+tiny HTTP chunks), and one scenario per sample in `bench/corpus/samples/`.
+
+Each workload builds its document outside the measured region, then
+`TARGET bench` reports retired instructions, time and allocations for each
+size, the growth of each cost against the size, and the functions that carry
+any growth faster than linear. The workloads need the roc-star checkout
+described in <<property-testing>> and run on Apple Silicon macOS:
+
+[source,console]
+----
+$ mkdir -p .roc-parser-tmp/workloads
+$ "$ROC" build --debug bench/workloads/formats.roc --output=.roc-parser-tmp/workloads/formats-1
+$ .roc-parser-tmp/workloads/formats-1 bench --output=.roc-parser-tmp/workloads/formats   # every workload
+$ .roc-parser-tmp/workloads/formats-1 bench "yaml nested mapping" --agent --output=.roc-parser-tmp/workloads/formats
+----
+
+Build to a new output path each time; macOS can stop a rebuilt executable
+written over the old one. `--agent` prints a compact Markdown report and,
+on a rerun with the same `--output`, the change since the previous run.
+Compare instructions and allocations between revisions; time varies with the
+load of the machine. Check that a generated shape is still accepted with
+`"$ROC" test bench/workloads/formats.roc`.
+
 == Profile one workload
 
 For a closer look at one parser, build its driver with debug information and

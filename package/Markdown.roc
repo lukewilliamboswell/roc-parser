@@ -193,6 +193,9 @@ ReferenceDefinition : {
 	target : Markdown.LinkTarget,
 }
 
+## Reference definitions by normalized label.
+References : Dict(Str, Markdown.LinkTarget)
+
 ## Block structure follows the two-phase strategy of CommonMark 0.31.2
 ## (appendix "A parsing strategy"): lines are consumed one at a time against a
 ## stack of open blocks, then inline content is parsed once every link
@@ -1053,16 +1056,18 @@ built_item = |built| {
 	}
 }
 
-## Every definition, in document order; the first one for a label wins.
-collect_definitions : List(Event) -> List(ReferenceDefinition)
+## The target of every defined label; the first definition of a label wins.
+## Links look labels up here, so the cost of resolving them does not grow
+## with the number of definitions.
+collect_definitions : List(Event) -> References
 collect_definitions = |events| {
-	var $refs = []
+	var $refs = Dict.empty()
 	for event in events {
 		match event {
 			Definitions(found) => {
 				for def in found {
-					if !$refs.any(|ref| ref.label == def.label) {
-						$refs = $refs.append(def)
+					if !$refs.contains(def.label) {
+						$refs = $refs.insert(def.label, def.target)
 					}
 				}
 			}
@@ -1664,11 +1669,15 @@ extract_reference_definitions : Parser.Utf8.Bytes, List(ReferenceDefinition) -> 
 extract_reference_definitions = |content, refs| {
 	var $rest = content
 	var $refs = refs
+	var $labels = Set.from_list(refs.map(|ref| ref.label))
 	var $scanning = True
 	while $scanning {
 		match parse_reference_definition($rest) {
 			Ok(found) => {
-				$refs = if ($refs.any(|ref| ref.label == found.def.label)) $refs else $refs.append(found.def)
+				if !$labels.contains(found.def.label) {
+					$refs = $refs.append(found.def)
+					$labels = $labels.insert(found.def.label)
+				}
 				$rest = drop_n($rest, found.consumed)
 			}
 
@@ -1734,7 +1743,7 @@ at_line_end = |bytes, index| index >= bytes.len() or (bytes.get(index) ?? 0) == 
 
 ## Replace the raw text placeholders left by the block phase with parsed
 ## inline content, now that every reference definition is known.
-resolve_inlines : Markdown, List(ReferenceDefinition) -> Markdown
+resolve_inlines : Markdown, References -> Markdown
 resolve_inlines = |block, refs| {
 	inline = |content| parse_inlines_with_refs(refs, placeholder_raw(content))
 	match block {
@@ -1815,10 +1824,10 @@ TickRun : { start : U64, len : U64 }
 
 parse_inline_bytes : Parser.Utf8.Bytes -> List(Markdown.Inline)
 parse_inline_bytes = |input| {
-	parse_inlines_with_refs([], input)
+	parse_inlines_with_refs(Dict.empty(), input)
 }
 
-parse_inlines_with_refs : List(ReferenceDefinition), Parser.Utf8.Bytes -> List(Markdown.Inline)
+parse_inlines_with_refs : References, Parser.Utf8.Bytes -> List(Markdown.Inline)
 parse_inlines_with_refs = |refs, input| {
 	scan_inlines(prepare_inline_input(input), refs)
 }
@@ -1905,7 +1914,7 @@ byte_at : List(U8), U64 -> U8
 byte_at = |bytes, index| bytes.get(index) ?? 0
 
 ## The main inline scanner.
-scan_inlines : List(U8), List(ReferenceDefinition) -> List(Markdown.Inline)
+scan_inlines : List(U8), References -> List(Markdown.Inline)
 scan_inlines = |input, refs| {
 	len = input.len()
 	ticks = backtick_runs(input)
@@ -2777,7 +2786,7 @@ unescape_entities = |bytes| {
 ## or image: an inline link, then a full, collapsed or shortcut reference.
 ## `bracket_after` tells whether another bracket was opened after `opener`,
 ## in which case its text cannot serve as a (collapsed or shortcut) label.
-resolve_link : List(U8), U64, InlineBracket, Bool, U64, List(ReferenceDefinition) -> Try({ target : Markdown.LinkTarget, end : U64 }, [NotFound])
+resolve_link : List(U8), U64, InlineBracket, Bool, U64, References -> Try({ target : Markdown.LinkTarget, end : U64 }, [NotFound])
 resolve_link = |input, after, opener, bracket_after, close, refs| {
 	inline =
 		if byte_at(input, after) == '(' {
@@ -2816,7 +2825,7 @@ resolve_link = |input, after, opener, bracket_after, close, refs| {
 	}
 }
 
-lookup_reference : List(ReferenceDefinition), List(U8) -> Try(Markdown.LinkTarget, [NotFound])
+lookup_reference : References, List(U8) -> Try(Markdown.LinkTarget, [NotFound])
 lookup_reference = |refs, raw_label| {
 	if raw_label.is_empty() or raw_label.len() > 1000 {
 		Err(NotFound)
@@ -2825,8 +2834,8 @@ lookup_reference = |refs, raw_label| {
 		if label.is_empty() {
 			Err(NotFound)
 		} else {
-			match refs.find_first(|ref| ref.label == label) {
-				Ok(ref) => Ok(ref.target)
+			match refs.get(label) {
+				Ok(target) => Ok(target)
 				Err(_) => Err(NotFound)
 			}
 		}

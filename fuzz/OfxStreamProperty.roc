@@ -1,4 +1,4 @@
-import fuzz.Fuzz
+import star.Fuzz
 import parser.OFX
 import parser.Parser
 import OfxGen

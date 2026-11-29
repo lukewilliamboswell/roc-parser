@@ -1,4 +1,4 @@
-import fuzz.Fuzz
+import star.Fuzz
 import QifCheck
 
 property_target = Fuzz.target_with({

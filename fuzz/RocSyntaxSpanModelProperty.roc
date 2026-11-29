@@ -1,4 +1,4 @@
-import fuzz.Fuzz
+import star.Fuzz
 import parser.RocSyntax
 
 ## Writes a file from the input's choices, noting the kind and byte range of each

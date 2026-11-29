@@ -1,4 +1,4 @@
-import fuzz.Fuzz
+import star.Fuzz
 import parser.RocSyntax
 
 ## The generator constructs its own expression tree, then prints it. Parsing

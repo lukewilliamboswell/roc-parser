@@ -319,7 +319,7 @@ The {api}Yaml/[Yaml module documentation] describes the subset.
 == Property testing
 
 Conformance checks compare chosen inputs with an oracle. Alongside them, every
-parser runs under coverage-guided property tests built with `roc-fuzz`, which
+parser runs under coverage-guided property tests built with `roc-star`, which
 generate inputs, including malformed and pathological ones, and check
 properties such as: the parser never crashes or hangs, rendering a value and
 parsing it again gives the same value, and results agree with a simple model.

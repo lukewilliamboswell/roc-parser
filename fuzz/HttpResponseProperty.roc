@@ -1,4 +1,4 @@
-import fuzz.Fuzz
+import star.Fuzz
 import HttpCheck
 
 ## Arbitrary text must parse or fail cleanly as a response, and every parsed

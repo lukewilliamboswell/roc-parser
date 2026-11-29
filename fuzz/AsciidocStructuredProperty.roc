@@ -1,4 +1,4 @@
-import fuzz.Fuzz
+import star.Fuzz
 import parser.AsciiDoc
 
 # The model describes semantic block structure, independently of the parser's

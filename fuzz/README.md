@@ -1,8 +1,8 @@
 # Property-test targets
 
 Each `*Property.roc` module owns one parser property. `*Properties.roc` apps use
-[roc-fuzz 0.7.0](https://github.com/lukewilliamboswell/roc-fuzz/releases/tag/0.7.0)
-`Fuzz.suite` to group properties into shared executables. The native runner builds
+[roc-star](https://github.com/lukewilliamboswell/roc-star)
+`Star.suite` to group properties into shared executables. The native runner builds
 each suite once and selects its members with `--target=NAME`, preserving each
 property's corpus, examples, limits and reports. `seeds/` holds reviewable starting
 inputs and `dictionaries/` holds format-specific syntax tokens.

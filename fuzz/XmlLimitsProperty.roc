@@ -1,5 +1,6 @@
 import parser.Parser
-import fuzz.Fuzz
+import star.Fuzz
+import star.Star
 import parser.Xml
 
 ## Xml.parse_str with lowered limits: the first three bytes choose `max_depth`
@@ -58,7 +59,7 @@ test! = |bytes| {
 			Ok(text) => text
 			Err(_) => return Fuzz.reject
 		}
-	measured = Fuzz.measure!("parse", || Xml.parse_str(input, { limits: Bounded({ max_depth: props.max_depth, max_elements: props.max_elements, max_attributes: props.max_attributes }) }))
+	measured = Star.measure!("parse", || Xml.parse_str(input, { limits: Bounded({ max_depth: props.max_depth, max_elements: props.max_elements, max_attributes: props.max_attributes }) }))
 	ceiling = 4096 + 16 * input.count_utf8_bytes() + 512 * (props.max_elements + 1)
 	if measured.stats.peak_live_bytes > ceiling {
 		crash "parsing kept ${measured.stats.peak_live_bytes.to_str()} live bytes, over the ceiling ${ceiling.to_str()}"

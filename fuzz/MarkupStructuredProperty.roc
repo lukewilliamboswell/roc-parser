@@ -1,4 +1,4 @@
-import fuzz.Fuzz
+import star.Fuzz
 import parser.Svg
 import parser.MathML
 import parser.Html

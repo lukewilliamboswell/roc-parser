@@ -1,4 +1,4 @@
-import fuzz.Fuzz
+import star.Fuzz
 import parser.Parser
 ByteProblem : [ZeroByte(U64), ForbiddenByte(U64)]
 

@@ -1,5 +1,6 @@
 import parser.Parser
-import fuzz.Fuzz
+import star.Fuzz
+import star.Star
 import parser.OFX
 
 ## Allocate distinct source chunks inside measurement, drain events immediately.
@@ -128,7 +129,7 @@ test! : List(U8) => Fuzz.Outcome
 test! = |bytes| {
 	count = (bytes.first() ?? 0).to_u64() * 2 + 1
 	if bytes.get(1) == Ok(254) {
-		measured = Fuzz.measure!("ofx-pending-leaf", || pending_leaf({}))
+		measured = Star.measure!("ofx-pending-leaf", || pending_leaf({}))
 		if measured.stats.exit_live_bytes > measured.stats.entry_live_bytes + 4096 {
 			crash "unfinished OFX field retained an unrelated source allocation"
 		}
@@ -138,7 +139,7 @@ test! = |bytes| {
 		return Fuzz.keep
 	}
 	if bytes.get(1) == Ok(255) {
-		retained = Fuzz.measure!("ofx-retain-id", || retain_id(count))
+		retained = Star.measure!("ofx-retain-id", || retain_id(count))
 		if retained.value.id != "01234567890123456789012345678901" or retained.value.count != count + 1 {
 			crash "retention audit lost identifier or records"
 		}
@@ -150,7 +151,7 @@ test! = |bytes| {
 		}
 		return Fuzz.keep
 	}
-	measured = Fuzz.measure!("ofx-drain", || drain(count))
+	measured = Star.measure!("ofx-drain", || drain(count))
 	if measured.value != count {
 		crash "OFX ceiling source lost transactions"
 	}

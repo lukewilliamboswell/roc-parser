@@ -1,5 +1,5 @@
 import parser.Xml
-import fuzz.Fuzz
+import star.Fuzz
 
 ## Writing namespaced trees: fuzzer bytes choose a tree (names from a few
 ## namespaces, text and attribute values full of characters that need

@@ -1,8 +1,9 @@
 app [target] {
-	fuzz: platform "https://github.com/lukewilliamboswell/roc-fuzz/releases/download/0.7.0/HBigHQhVZWEF2EkLxpYK35u8P6UNsAmPYxpNFTxXK1Br.tar.zst",
 	parser: "../package/main.roc",
+	star: platform "../../roc-fuzz/platform/main.roc",
 }
-import fuzz.Fuzz
+import star.Fuzz
+import star.Star
 import parser.Markup
 import parser.Html
 import parser.Svg
@@ -132,7 +133,7 @@ test! = |bytes| {
 	if operation == 'e' {
 		count = 8192 + (bytes.get(1) ?? 0).to_u64() * 1024
 		for mode in (0.U64).to(6) {
-			retained = Fuzz.measure!("markup-error-lifetime", || retained_semantic_payloads(count, mode))
+			retained = Star.measure!("markup-error-lifetime", || retained_semantic_payloads(count, mode))
 			if retained.stats.exit_live_bytes > retained.stats.entry_live_bytes + 1024 {
 				crash "markup diagnostic retained its source: mode ${mode.to_str()}, held ${retained.stats.exit_live_bytes.to_str()} bytes"
 			}
@@ -145,27 +146,27 @@ test! = |bytes| {
 
 	input = Str.from_utf8(bytes.drop_first(1)) ?? ""
 	if operation == 'o' {
-		_measured = Fuzz.measure!("parse", || Markup.Source.from_str(input))
+		_measured = Star.measure!("parse", || Markup.Source.from_str(input))
 	} else if operation == 'p' {
 		segments = input.split_on("\u(0)")
-		_measured = Fuzz.measure!("parse", || Svg.parse_segments(segments, {}))
+		_measured = Star.measure!("parse", || Svg.parse_segments(segments, {}))
 	} else if operation == 'b' {
 		segments = input.split_on("\u(0)")
 		match Svg.parse_segments(segments, {}) {
 			Ok(plan) => {
 				values = List.repeat("<path/>", plan.metadata().slots.len())
-				_measured = Fuzz.measure!("parse", || plan.bind(values.iter()))
+				_measured = Star.measure!("parse", || plan.bind(values.iter()))
 			}
 			Err(_) => return Fuzz.reject
 		}
 	} else if operation == 'h' {
-		_measured = Fuzz.measure!("parse", || Html.parse_fragment(input, {}))
+		_measured = Star.measure!("parse", || Html.parse_fragment(input, {}))
 	} else if operation == 'r' {
-		_measured = Fuzz.measure!("parse", || Html.parse_fragment(input, { recovery: Browser, allow_unknown_elements: True, allow_unknown_attributes: True, check_values: False }))
+		_measured = Star.measure!("parse", || Html.parse_fragment(input, { recovery: Browser, allow_unknown_elements: True, allow_unknown_attributes: True, check_values: False }))
 	} else if operation == 'm' {
-		_measured = Fuzz.measure!("parse", || MathML.parse_fragment(input, {}))
+		_measured = Star.measure!("parse", || MathML.parse_fragment(input, {}))
 	} else {
-		_measured = Fuzz.measure!("parse", || Svg.parse_fragment(input, {}))
+		_measured = Star.measure!("parse", || Svg.parse_fragment(input, {}))
 	}
 	Fuzz.keep
 }

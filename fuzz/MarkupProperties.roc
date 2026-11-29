@@ -1,8 +1,8 @@
 app [target] {
-	fuzz: platform "https://github.com/lukewilliamboswell/roc-fuzz/releases/download/0.7.0/HBigHQhVZWEF2EkLxpYK35u8P6UNsAmPYxpNFTxXK1Br.tar.zst",
 	parser: "../package/main.roc",
+	star: platform "../../roc-fuzz/platform/main.roc",
 }
-import fuzz.Fuzz
+import star.Star
 import SvgPathProperty
 import SvgRawProperty
 import MathmlRawProperty
@@ -13,7 +13,7 @@ import MarkupStructuredProperty
 import MarkupLimitsProperty
 import MarkupSegmentsProperty
 
-target = Fuzz.suite([
+target = Star.suite([
 	SvgPathProperty.target,
 	SvgRawProperty.target,
 	MathmlRawProperty.target,

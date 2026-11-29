@@ -1,5 +1,6 @@
 import parser.Parser
-import fuzz.Fuzz
+import star.Fuzz
+import star.Star
 import parser.Html
 import MarkupCheck
 
@@ -12,7 +13,7 @@ test! = |bytes| {
 		Ok(text) => text
 		Err(_) => return Fuzz.reject
 	}
-	measured = Fuzz.measure!("parse", || Html.parse_fragment(input, { recovery: Browser, allow_unknown_elements: True, allow_unknown_attributes: True, check_values: False }))
+	measured = Star.measure!("parse", || Html.parse_fragment(input, { recovery: Browser, allow_unknown_elements: True, allow_unknown_attributes: True, check_values: False }))
 	match measured.value {
 		Ok(value) => MarkupCheck.check(value.parsed, input)
 		Err(InvalidMarkup(error)) => {

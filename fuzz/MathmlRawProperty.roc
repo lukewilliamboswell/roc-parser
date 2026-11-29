@@ -1,5 +1,6 @@
 import parser.Parser
-import fuzz.Fuzz
+import star.Fuzz
+import star.Star
 import parser.MathML
 import MarkupCheck
 
@@ -12,7 +13,7 @@ test! = |bytes| {
 		Ok(text) => text
 		Err(_) => return Fuzz.reject
 	}
-	measured = Fuzz.measure!("parse", || MathML.parse_fragment(input, { allow_unknown_elements: True, allow_unknown_attributes: True, check_values: False }))
+	measured = Star.measure!("parse", || MathML.parse_fragment(input, { allow_unknown_elements: True, allow_unknown_attributes: True, check_values: False }))
 	legacy = MathML.parse_fragment(input, { allow_unknown_elements: True, allow_unknown_attributes: True, check_values: False, max_work_per_byte: 15 })
 	if measured.value.map_ok(|value| value.parsed) != legacy.map_ok(|value| value.parsed) {
 		crash "MathML parser routes disagree on the tree, source, or error"
