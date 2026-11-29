@@ -1,4 +1,18 @@
 = Unreleased changes
 
+== Markdown
+
+`Markdown.parse_str` looks link reference labels up in an index instead of
+scanning every definition for each reference link, and drops duplicate
+definitions the same way. A document with many reference links or
+definitions now parses in time linear in its size; the output is unchanged,
+including the rule that the first definition of a label wins.
+
+== Contributor tooling
+
+The fuzz targets use the roc-star platform from a sibling checkout, and
+`bench/workloads/` measures how the cost of the combinators and format
+parsers grows with input size. See the benchmarks chapter.
+
 Read the {src}/docs/releases/7.0.0.adoc[7.0.0 notes] for the latest XML
 performance and contributor tooling changes.
