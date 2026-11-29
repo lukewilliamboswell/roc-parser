@@ -168,9 +168,68 @@ XmlNsCore := {
 		## the reader after its end tag. `NotAfterStart` otherwise.
 		element : Reader -> [Element(XmlNsCore.Node, Reader), Failed(XmlNsCore.ReadError), NotAfterStart]
 		element = |input_reader| {
+			projection : ProjectedElement(ElementHead, XmlNsCore.Node)
+			projection = {
+				head: |name, bindings, attributes| { name, bindings, attributes },
+				text: |text| Text(text),
+				branch: |head, children| Element({ name: head.name, bindings: head.bindings, attributes: head.attributes, children }),
+				leaf: |head, child| Element({ name: head.name, bindings: head.bindings, attributes: head.attributes, children: [child] }),
+			}
 			match input_reader.last_start {
 				NotStarted => NotAfterStart
-				Started(start) => build_element(input_reader, start)
+				Started(start) => build_element(input_reader, start, projection, |_| {}, project_expanded_head)
+			}
+		}
+
+		## Build a validated subtree as your own type directly after a `Start`
+		## event. Returns the node and the reader after the end tag, or
+		## `NotAfterStart` at any other position.
+		##
+		## `projection.head` receives the resolved element name, namespace
+		## declarations, and resolved attributes. `projection.text` converts
+		## parsed text. `projection.branch` builds the element from its children.
+		## `projection.leaf` builds the equivalent element for a single child.
+		##
+		## `prepare` derives a value from the default namespace in scope and,
+		## for a prefixed opening element, from its namespace as well. For a
+		## nested start without declarations, `prepared_head` can use the
+		## matching preparation for the default namespace or the exact opening
+		## prefix. It receives the element's prefix and local name, and the
+		## validated unprefixed attributes in source order, with decoded values.
+		## A successful prepared head should match `projection.head`. Return
+		## `UseExpanded` to have the parser call `projection.head`.
+		##
+		## The opening element, other prefixes, and qualified attributes use
+		## `projection.head`. A nested namespace declaration can restart the
+		## subtree with expanded heads, so callbacks may be called again. XML
+		## and namespace errors follow the same order as `element`.
+		element_with_prepared_leaf : Reader, ProjectedElement(head, node), (XmlNsCore.Namespace -> prepared), PreparedHead(head, prepared) -> [Element(node, Reader), Failed(XmlNsCore.ReadError), NotAfterStart]
+		element_with_prepared_leaf = |input_reader, projection, prepare, prepared_head| {
+			match input_reader.last_start {
+				NotStarted => NotAfterStart
+				Started(start) => match start.name.prefix {
+					Unprefixed => build_element(
+						input_reader,
+						start,
+						projection,
+						prepare,
+						|prepared, entries, active, default_namespace, name, attributes, project| {
+							project_prepared_head(prepared, entries, active, default_namespace, name, attributes, project, prepared_head)
+						},
+					)
+					Prefix(prefix) => {
+						opening_namespace = start.name.namespace
+						build_element(
+							input_reader,
+							start,
+							projection,
+							|default_namespace| { default: prepare(default_namespace), prefix, opening: prepare(opening_namespace) },
+							|prepared, entries, active, default_namespace, name, attributes, project| {
+								project_prepared_prefix_head(prepared, entries, active, default_namespace, name, attributes, project, prepared_head)
+							},
+						)
+					}
+				}
 			}
 		}
 
@@ -506,11 +565,27 @@ resolve_names = |entries, active, default_namespace, name, attributes, stop| {
 	if stop and has_declaration(attributes) {
 		return Err(Declares)
 	}
-	element_name = split_qname(name).map_err(|problem| Invalid(problem))?
+	resolved_name = resolve_element_name(entries, active, default_namespace, name).map_err(|problem| Invalid(problem))?
+	resolve_attributes(entries, active, resolved_name, attributes, stop)
+}
+
+resolve_element_name : List(Entry), Dict(Str, U64), XmlNsCore.Namespace, Str -> Try(XmlNsCore.Name, XmlNsCore.Problem)
+resolve_element_name = |entries, active, default_namespace, name| {
+	element_name = split_qname(name)?
+	resolve_checked_element_name(entries, active, default_namespace, element_name)
+}
+
+resolve_checked_element_name : List(Entry), Dict(Str, U64), XmlNsCore.Namespace, { prefix : Str, local : Str } -> Try(XmlNsCore.Name, XmlNsCore.Problem)
+resolve_checked_element_name = |entries, active, default_namespace, element_name| {
 	if element_name.prefix == "xmlns" {
-		return Err(Invalid(ReservedPrefix("xmlns")))
+		return Err(ReservedPrefix("xmlns"))
 	}
-	resolved_name = resolve(element_name, entries, active, default_namespace).map_err(|problem| Invalid(problem))?
+	resolve(element_name, entries, active, default_namespace)
+}
+
+# In the declaration-free pass the caller has already ruled out declarations.
+resolve_attributes : List(Entry), Dict(Str, U64), XmlNsCore.Name, List(XmlCore.Attribute), Bool -> Try({ name : XmlNsCore.Name, attributes : List(XmlNsCore.Attribute) }, [Declares, Invalid(XmlNsCore.Problem)])
+resolve_attributes = |entries, active, resolved_name, attributes, stop| {
 	if attributes.is_empty() {
 		return Ok({ name: resolved_name, attributes: [] })
 	}
@@ -533,6 +608,64 @@ resolve_names = |entries, active, default_namespace, name, attributes, stop| {
 		check_unique($resolved).map_err(|problem| Invalid(problem))?
 	}
 	Ok({ name: resolved_name, attributes: $resolved })
+}
+
+HeadProjector(head) : XmlNsCore.Name, List(XmlNsCore.Binding), List(XmlNsCore.Attribute) -> head
+
+FastHead(head, prepared) : prepared, List(Entry), Dict(Str, U64), XmlNsCore.Namespace, Str, List(XmlCore.Attribute), HeadProjector(head) -> Try(head, [Declares, Invalid(XmlNsCore.Problem)])
+
+project_expanded_head : FastHead(head, {})
+project_expanded_head = |{}, entries, active, default_namespace, name, attributes, project| {
+	expanded = resolve_names(entries, active, default_namespace, name, attributes, True)?
+	Ok(project(expanded.name, [], expanded.attributes))
+}
+
+PreparedHead(head, prepared) : prepared, [Unprefixed, Prefix(Str)], Str, List(XmlCore.Attribute) -> Try(head, [UseExpanded])
+
+project_prepared_head : prepared, List(Entry), Dict(Str, U64), XmlNsCore.Namespace, Str, List(XmlCore.Attribute), HeadProjector(head), PreparedHead(head, prepared) -> Try(head, [Declares, Invalid(XmlNsCore.Problem)])
+project_prepared_head = |prepared, entries, active, default_namespace, name, attributes, project, prepared_head| {
+	if has_declaration(attributes) {
+		return Err(Declares)
+	}
+	qname = split_qname(name).map_err(|problem| Invalid(problem))?
+	if qname.prefix == "" and attributes.all(|attribute| !attribute.name.contains(":")) {
+		match prepared_head(prepared, Unprefixed, qname.local, attributes) {
+			Ok(head) => return Ok(head)
+			Err(UseExpanded) => {}
+		}
+	}
+	resolved = resolve_checked_element_name(entries, active, default_namespace, qname).map_err(|problem| Invalid(problem))?
+	expanded = resolve_attributes(entries, active, resolved, attributes, True)?
+	Ok(project(expanded.name, [], expanded.attributes))
+}
+
+PreparedScope(prepared) : { default : prepared, prefix : Str, opening : prepared }
+
+project_prepared_prefix_head : PreparedScope(prepared), List(Entry), Dict(Str, U64), XmlNsCore.Namespace, Str, List(XmlCore.Attribute), HeadProjector(head), PreparedHead(head, prepared) -> Try(head, [Declares, Invalid(XmlNsCore.Problem)])
+project_prepared_prefix_head = |prepared, entries, active, default_namespace, name, attributes, project, prepared_head| {
+	if has_declaration(attributes) {
+		return Err(Declares)
+	}
+	qname = split_qname(name).map_err(|problem| Invalid(problem))?
+	known = if qname.prefix == "" {
+		Ok({ projection: prepared.default, prefix: Unprefixed })
+	} else if qname.prefix == prepared.prefix {
+		Ok({ projection: prepared.opening, prefix: Prefix(prepared.prefix) })
+	} else {
+		Err(UnknownPrefix)
+	}
+	match known {
+		Ok({ projection, prefix }) if attributes.all(|attribute| !attribute.name.contains(":")) => {
+			match prepared_head(projection, prefix, qname.local, attributes) {
+				Ok(head) => return Ok(head)
+				Err(UseExpanded) => {}
+			}
+		}
+		_ => {}
+	}
+	resolved = resolve_checked_element_name(entries, active, default_namespace, qname).map_err(|problem| Invalid(problem))?
+	expanded = resolve_attributes(entries, active, resolved, attributes, True)?
+	Ok(project(expanded.name, [], expanded.attributes))
 }
 
 # The problem of a resolution that cannot stop at a declaration.
@@ -759,13 +892,18 @@ check_unique = |attributes| {
 	}
 }
 
+ElementHead : { name : XmlNsCore.Name, bindings : List(XmlNsCore.Binding), attributes : List(XmlNsCore.Attribute) }
+
+ProjectedElement(head, node) : { head : XmlNsCore.Name, List(XmlNsCore.Binding), List(XmlNsCore.Attribute) -> head, text : Str -> node, branch : head, List(node) -> node, leaf : head, node -> node }
+
 # Builds the element whose start was the reader's most recent event with
-# XmlCore.Reader.element_with, so the subtree is read at the speed of the plain
-# tree parser, with the bindings as the context. Bindings are declared and
+# the same element builder as XmlCore.Reader.element_with, with the bindings
+# as the context. Bindings are declared and
 # restored only at elements that declare some. A stable subtree resolves its
 # default namespace once, and only prefixed names need dictionary lookups.
-build_element : XmlNsCore.Reader, { name : XmlNsCore.Name, bindings : List(XmlNsCore.Binding), attributes : List(XmlNsCore.Attribute) } -> [Element(XmlNsCore.Node, XmlNsCore.Reader), Failed(XmlNsCore.ReadError), NotAfterStart]
-build_element = |reader, start| {
+build_element : XmlNsCore.Reader, ElementHead, ProjectedElement(head, node), (XmlNsCore.Namespace -> prepared), FastHead(head, prepared) -> [Element(node, XmlNsCore.Reader), Failed(XmlNsCore.ReadError), NotAfterStart]
+build_element = |reader, start, projection, prepare, fast_head| {
+	{ head: project, text, branch, leaf } = projection
 	scope = reader.scope
 	outer_frames = scope.frames.drop_last(1)
 	outer_names = scope.names.drop_last(1)
@@ -779,19 +917,17 @@ build_element = |reader, start| {
 	# stops that build, and the subtree is built again with the bindings as
 	# the context, so a document pays at most one extra partial pass.
 	default_namespace = if (start.name.prefix == Unprefixed) start.name.namespace else lookup_default(entries, active)
-	fast = reader.inner.element_with({
+	prepared = prepare(default_namespace)
+	fast = XmlCore.build_element_with_leaf(reader.inner, {
 		context: {},
-		first: start,
+		first: project(start.name, start.bindings, start.attributes),
 		start: |{}, name, attributes| {
-			names = resolve_names(entries, active, default_namespace, name, attributes, True)?
-			Ok({ context: {}, open: { name: names.name, bindings: [], attributes: names.attributes } })
+			open = fast_head(prepared, entries, active, default_namespace, name, attributes, project)?
+			Ok({ context: {}, open })
 		},
-		text: |text| Text(text),
-		end: |{}, open, children| {
-			node : XmlNsCore.Node
-			node = Element({ name: open.name, bindings: open.bindings, attributes: open.attributes, children })
-			{ context: {}, node }
-		},
+		text,
+		end: |{}, open, children| { context: {}, node: branch(open, children) },
+		leaf: |{}, open, child| { context: {}, node: leaf(open, child) },
 	})
 	match fast {
 		Element(node, _, rest) => {
@@ -800,7 +936,7 @@ build_element = |reader, start| {
 			Element(node, { inner: rest, scope: { entries: bound.entries, active: bound.active, frames: outer_frames, names: outer_names }, last_start: NotStarted })
 		}
 
-		Rejected(Declares, _) => build_scoped(reader, start)
+		Rejected(Declares, _) => build_scoped(reader, start, projection)
 		Rejected(Invalid(problem), at) => Failed(InvalidNamespace(Diagnostic.{ problem: own_problem(problem), location: at, path: [] }))
 		Failed(error) => Failed(widen(error))
 		NotAfterStart => NotAfterStart
@@ -809,29 +945,34 @@ build_element = |reader, start| {
 
 # `build_element` for a subtree that declares namespaces: the bindings in
 # scope are the context, declared and restored as elements start and end.
-build_scoped : XmlNsCore.Reader, { name : XmlNsCore.Name, bindings : List(XmlNsCore.Binding), attributes : List(XmlNsCore.Attribute) } -> [Element(XmlNsCore.Node, XmlNsCore.Reader), Failed(XmlNsCore.ReadError), NotAfterStart]
-build_scoped = |reader, start| {
+build_scoped : XmlNsCore.Reader, ElementHead, ProjectedElement(head, node) -> [Element(node, XmlNsCore.Reader), Failed(XmlNsCore.ReadError), NotAfterStart]
+build_scoped = |reader, start, projection| {
+	{ head: project, text, branch, leaf } = projection
 	scope = reader.scope
 	outer_frames = scope.frames.drop_last(1)
 	outer_names = scope.names.drop_last(1)
 	mark = scope.frames.last() ?? 0
-	built = reader.inner.element_with({
+	built = XmlCore.build_element_with_leaf(reader.inner, {
 		context: { entries: scope.entries, active: scope.active },
-		first: { name: start.name, bindings: start.bindings, attributes: start.attributes, mark },
+		first: { head: project(start.name, start.bindings, start.attributes), mark },
 		start: |bound, name, attributes| {
 			at_mark = bound.entries.len()
 			if has_declaration(attributes) {
 				declared = resolve_start({ entries: bound.entries, active: bound.active, frames: [], names: [] }, name, attributes)?
-				Ok({ context: { entries: declared.scope.entries, active: declared.scope.active }, open: { name: declared.name, bindings: declared.bindings, attributes: declared.attributes, mark: at_mark } })
+				Ok({ context: { entries: declared.scope.entries, active: declared.scope.active }, open: { head: project(declared.name, declared.bindings, declared.attributes), mark: at_mark } })
 			} else {
 				names = resolve_names(bound.entries, bound.active, lookup_default(bound.entries, bound.active), name, attributes, False).map_err(problem_of_names)?
-				Ok({ context: bound, open: { name: names.name, bindings: [], attributes: names.attributes, mark: at_mark } })
+				Ok({ context: bound, open: { head: project(names.name, [], names.attributes), mark: at_mark } })
 			}
 		},
-		text: |text| Text(text),
+		text,
 		end: |bound, open, children| {
-			node : XmlNsCore.Node
-			node = Element({ name: open.name, bindings: open.bindings, attributes: open.attributes, children })
+			node = branch(open.head, children)
+			context = if (bound.entries.len() > open.mark) unbind(bound.entries, bound.active, open.mark) else bound
+			{ context, node }
+		},
+		leaf: |bound, open, child| {
+			node = leaf(open.head, child)
 			context = if (bound.entries.len() > open.mark) unbind(bound.entries, bound.active, open.mark) else bound
 			{ context, node }
 		},
@@ -2051,4 +2192,285 @@ expect {
 			Item(Start(tag)) => tag.name.namespace == Uri("urn:r")
 			_ => False
 		}
+}
+
+CompactTestNode := [CompactText(Str), CompactBranch(ElementHead, List(CompactTestNode)), CompactLeaf(ElementHead, Str)]
+
+compact_test_projection : ProjectedElement(ElementHead, CompactTestNode)
+compact_test_projection = {
+	head: |name, bindings, attributes| { name, bindings, attributes },
+	text: |value| CompactText(value),
+	branch: |head, children| CompactBranch(head, children),
+	leaf: |head, child| match child {
+		CompactText(value) => CompactLeaf(head, value)
+		_ => CompactBranch(head, [child])
+	},
+}
+
+expand_test_node : CompactTestNode -> XmlNsCore.Node
+expand_test_node = |node| match node {
+	CompactText(value) => Text(value)
+	CompactLeaf(head, value) => Element({ name: head.name, attributes: head.attributes, bindings: head.bindings, children: [Text(value)] })
+	CompactBranch(head, children) => Element({ name: head.name, attributes: head.attributes, bindings: head.bindings, children: children.map(expand_test_node) })
+}
+
+compact_test_element : XmlNsCore.Reader -> [Element(CompactTestNode, XmlNsCore.Reader), Failed(XmlNsCore.ReadError), NotAfterStart]
+compact_test_element = |reader| reader.element_with_prepared_leaf(compact_test_projection, |_| {}, |_, _, _, _| Err(UseExpanded))
+
+## The projected subtree operation uses the same reader positions as element.
+expect {
+	initial = XmlNsCore.reader("<root/>", {})?
+	before = match compact_test_element(initial) {
+		NotAfterStart => True
+		_ => False
+	}
+	before and match initial.next() {
+		Event(Start(_), started) => match compact_test_element(started) {
+			Element(_, after) => match compact_test_element(after) {
+				NotAfterStart => True
+				_ => False
+			}
+			_ => False
+		}
+		_ => False
+	}
+}
+
+compact_test_root : Str, XmlCore.ReaderProps -> Try(XmlNsCore.Node, XmlNsCore.ReadError)
+compact_test_root = |input, props| compact_test_root_with(input, props, compact_test_element)
+
+compact_test_root_with : Str, XmlCore.ReaderProps, (XmlNsCore.Reader -> [Element(CompactTestNode, XmlNsCore.Reader), Failed(XmlNsCore.ReadError), NotAfterStart]) -> Try(XmlNsCore.Node, XmlNsCore.ReadError)
+compact_test_root_with = |input, props, subtree| {
+	opened = XmlNsCore.reader(input, props)?
+	match XmlNsCore.Reader.next(opened) {
+		Event(Start(_), started) =>
+			match subtree(started) {
+				Element(node, after) =>
+					match XmlNsCore.Reader.next(after) {
+						Done => Ok(expand_test_node(node))
+						Failed(error) => Err(error)
+						_ => crash "expected end of document"
+					}
+				Failed(error) => Err(error)
+				NotAfterStart => crash "expected a subtree"
+			}
+		Failed(error) => Err(error)
+		_ => crash "expected a start event"
+	}
+}
+
+expect {
+	inputs = [
+		"<row/>",
+		"<row>root text</row>",
+		"<row><c><f>1+1</f><v>2</v></c><c/><c><v></v></c></row>",
+		"<row xmlns='urn:r' xmlns:x='urn:x'><x:c attr='1'><x:v>é😀<!--z--><![CDATA[&]]>&amp;\r\n9</x:v></x:c></row>",
+		"<row xmlns='urn:r' xmlns:p='urn:old'><c><p:v xmlns:p='urn:new'>new</p:v><p:v>old</p:v></c><q:c xmlns:q='urn:q'><q:v>q</q:v></q:c></row>",
+		"<row><c>A<is><t xml:space='preserve'> B </t></is>C<empty/>D</c></row>",
+		"<row xmlns:mc='http://schemas.openxmlformats.org/markup-compatibility/2006'><mc:AlternateContent><mc:Choice Requires='x'><c><v>9</v></c></mc:Choice><mc:Fallback><c><v>1</v></c></mc:Fallback></mc:AlternateContent></row>",
+		"<row><c><v>value</f></c></row>",
+		"<row><c><v>&missing;</v></c></row>",
+		"<row><c><v>\u(1)</v></c></row>",
+		"<row><c><v>\u(FFFE)</v></c></row>",
+		"<row><c><p:v>value</p:v></c></row>",
+		"<row><c xmlns:p='urn:p' xmlns:q='urn:p' p:r='A1' q:r='A2'><v>v</v></c></row>",
+		"<row><c><v>unclosed",
+	]
+	props : List(XmlCore.ReaderProps)
+	props = [{}, { max_depth: 2 }, { max_elements: 3 }, { max_attributes: 1 }]
+	inputs.all(|input| props.all(|prop| compact_test_root(input, prop) == XmlNsCore.parse(input, prop).map_ok(|doc| doc.root)))
+}
+
+expect {
+	input = "<sheet><row><c><v>1</v></c></row><row><c><f>broken</v></c></row></sheet>"
+	root = XmlNsCore.reader(input, {})?
+	match XmlNsCore.Reader.next(root) {
+		Event(Start(_), child) => match XmlNsCore.Reader.next(child) {
+			Event(Start(_), row) => match compact_test_element(row) {
+				Element(CompactBranch(_, [CompactBranch(_, [CompactLeaf(_, "1")])]), rest) =>
+					match XmlNsCore.Reader.next(rest) {
+						Event(Start(_), bad) => match compact_test_element(bad) {
+							Failed(_) => True
+							_ => False
+						}
+						_ => False
+					}
+				_ => False
+			}
+			_ => False
+		}
+		_ => False
+	}
+}
+
+expand_unqualified_test_attrs : List(XmlCore.Attribute) -> List(XmlNsCore.Attribute)
+expand_unqualified_test_attrs = |attributes| attributes.map(|item| { name: { namespace: NoNamespace, local: item.name, prefix: Unprefixed }, value: item.value })
+
+## Accepting a lexical head preserves expanded names, attribute order and
+## normalized values. Declarations, qualified names, and malformed tags
+## continue through the usual parser and preserve typed error priority.
+expect {
+	inputs = [
+		"<row><c r='1' t='n' xmlnsfoo='kept'><v>5</v></c></row>",
+		"<row xmlns='urn:r'><c r='é&#x20;y' s='0' t='&#x6e;'/><c/><v>5</v></row>",
+		"<row xmlns:p='urn:p'><p:c r='plain'/><c p:r='qualified' r='plain'/></row>",
+		"<row xmlns:p='urn:p' xmlns:q='urn:p'><c p:r='one' q:r='two'/></row>",
+		"<row xmlns:p='urn:p'><c p:r='one' q:r='two' xmlns:q='urn:p'/></row>",
+		"<row><p:c p:r='first' xmlns:p='urn:p'/><c r='second'/></row>",
+		"<row><p:c q:r='first' xmlns:q='urn:q'/></row>",
+		"<row><p:c q:r='first' xmlns:q=''/></row>",
+		"<row><c p:r='x' a='&bad;'/></row>",
+		"<row><c p:r='x' a='1' a='2'/></row>",
+		"<row><c xmlns:='urn:x' r='x'/></row>",
+		"<row><c r='1' s='2'/><p:unknown/></row>",
+	]
+	props : List(XmlCore.ReaderProps)
+	props = [{}, { max_depth: 1 }, { max_elements: 2 }, { max_attributes: 1 }]
+	prepare = |namespace| namespace
+	accept = |namespace, prefix, local, attributes|
+		Ok({ name: { namespace, prefix, local }, bindings: [], attributes: expand_unqualified_test_attrs(attributes) })
+	decline = |_, _, _, _| Err(UseExpanded)
+	inputs.all(
+		|input| props.all(
+			|prop| {
+				expected = XmlNsCore.parse(input, prop).map_ok(|doc| doc.root)
+				compact_test_root_with(input, prop, |started| XmlNsCore.Reader.element_with_prepared_leaf(started, compact_test_projection, prepare, accept)) == expected
+					and compact_test_root_with(input, prop, |started| XmlNsCore.Reader.element_with_prepared_leaf(started, compact_test_projection, prepare, decline)) == expected
+			},
+		),
+	)
+}
+
+## An observable raw projection reaches only eligible nested starts.
+expect {
+	input = "<row r='root' xmlns='urn:r' xmlns:p='urn:p'><c r='a'/><p:c r='b'/><c p:r='c'/><c/></row>"
+	prepare = |namespace| namespace
+	project = |namespace, prefix, local, attrs| {
+		attributes = expand_unqualified_test_attrs(attrs).map(|attribute| { ..attribute, value: "raw" })
+		Ok({ name: { namespace, prefix, local }, bindings: [], attributes })
+	}
+	result = compact_test_root_with(input, {}, |started| XmlNsCore.Reader.element_with_prepared_leaf(started, compact_test_projection, prepare, project))?
+	match result {
+		Element(root) => match root.children {
+			[Element(raw), Element(prefixed), Element(qualified), Element(no_attr)] =>
+				root.attributes.map(|attribute| attribute.value) == ["root"]
+					and raw.attributes.map(|attribute| attribute.value) == ["raw"]
+					and prefixed.attributes.map(|attribute| attribute.value) == ["b"]
+					and qualified.attributes.map(|attribute| attribute.value) == ["c"]
+					and no_attr.attributes.is_empty()
+			_ => False
+		}
+		_ => False
+	}
+}
+
+## The prepared namespace is the default in scope, independently of the
+## starting element's own namespace. Redeclarations still use scoped heads.
+expect {
+	inputs = [
+		"<p:row xmlns:p='urn:prefix' xmlns='urn:default'><c r='1'/><p:c r='2'/><empty/></p:row>",
+		"<p:row xmlns:p='urn:prefix'><c r='1'/><p:c r='2'/></p:row>",
+		"<row xmlns:p='urn:prefix' xmlns='urn:default'><c/><p:c/><inner xmlns='urn:inner'><c r='1'/></inner><c r='2'/></row>",
+		"<row xmlns='urn:default'><c/><inner xmlns=''><c r='1'/></inner><c r='2'/></row>",
+		"<row xmlns='urn:default'><p:c p:r='1' xmlns:p='urn:p'/></row>",
+		"<row xmlns='urn:default'><p:c p:r='1'/></row>",
+		"<row><c xmlns:p='urn:p' xmlns:q='urn:p' p:r='a' q:r='b'/></row>",
+		"<row><c p:r='a' a='&bad;'/></row>",
+		"<row><c p:r='a' r='x' r='y'/></row>",
+		"<row><xml:c xml:space='preserve'/></row>",
+	]
+	props : List(XmlCore.ReaderProps)
+	props = [{}, { max_depth: 1 }, { max_elements: 2 }, { max_attributes: 1 }]
+	prepare = |namespace| namespace
+	accept = |namespace, prefix, local, attributes|
+		Ok({ name: { namespace, prefix, local }, bindings: [], attributes: expand_unqualified_test_attrs(attributes) })
+	decline = |_, _, _, _| Err(UseExpanded)
+	inputs.all(
+		|input| props.all(
+			|prop| {
+				expected = XmlNsCore.parse(input, prop).map_ok(|doc| doc.root)
+				compact_test_root_with(input, prop, |started| XmlNsCore.Reader.element_with_prepared_leaf(started, compact_test_projection, prepare, accept)) == expected
+					and compact_test_root_with(input, prop, |started| XmlNsCore.Reader.element_with_prepared_leaf(started, compact_test_projection, prepare, decline)) == expected
+			},
+		),
+	)
+}
+
+## The declaration-free path uses preparation for empty and attributed
+## unprefixed nested starts. Encountering a declaration discards that path.
+expect {
+	prepare = |namespace| if (namespace == Uri("urn:default")) "prepared" else "wrong default"
+	project = |value, prefix, local, attrs| {
+		name = { namespace: Uri("urn:default"), local, prefix }
+		attributes = [{ name: { namespace: NoNamespace, local: "trace", prefix: Unprefixed }, value }].concat(expand_unqualified_test_attrs(attrs))
+		Ok({ name, bindings: [], attributes })
+	}
+	run = |xml| compact_test_root_with(xml, {}, |started| XmlNsCore.Reader.element_with_prepared_leaf(started, compact_test_projection, prepare, project))
+	fast = "<row xmlns:p='urn:prefix' xmlns='urn:default'><c/><c r='1'/><p:c r='2'/></row>"
+	scoped = "<row xmlns:p='urn:prefix' xmlns='urn:default'><c/><c r='1'/><p:c xmlns='urn:inner' r='2'/></row>"
+	match run(fast)? {
+		Element(root) => match root.children {
+			[Element(empty), Element(raw), Element(prefixed)] =>
+				root.attributes.is_empty()
+					and empty.attributes.map(|attribute| attribute.value) == ["prepared"]
+					and raw.attributes.map(|attribute| attribute.value) == ["prepared", "1"]
+					and prefixed.attributes.map(|attribute| attribute.value) == ["2"]
+					and run(scoped) == XmlNsCore.parse(scoped, {}).map_ok(|doc| doc.root)
+			_ => False
+		}
+		_ => False
+	}
+}
+
+## Reusing the opening prefix preserves the actual name and falls back on
+## aliases, qualified attributes, scope changes, and namespace errors.
+expect {
+	inputs = [
+		"<p:row xmlns:p='urn:opening' xmlns:q='urn:opening' xmlns='urn:default'><p:c/><p:c r='2'/><q:c/><c/><p:c xml:space='preserve'/></p:row>",
+		"<p:row xmlns:p='urn:opening'><p:c r='2'/><p:c xmlns:p='urn:inner' r='3'/><p:c r='4'/></p:row>",
+		"<p:row xmlns:p='urn:opening'><q:c r='2'/></p:row>",
+		"<p:row xmlns:p='urn:opening'><p:c q:r='2'/></p:row>",
+		"<p:row xmlns:p='urn:opening'><p:c r='1' r='2'/></p:row>",
+	]
+	props : List(XmlCore.ReaderProps)
+	props = [{}, { max_depth: 1 }, { max_elements: 2 }, { max_attributes: 1 }]
+	prepare = |namespace| namespace
+	accept = |namespace, prefix, local, attributes|
+		Ok({ name: { namespace, prefix, local }, bindings: [], attributes: expand_unqualified_test_attrs(attributes) })
+	decline = |_, _, _, _| Err(UseExpanded)
+	inputs.all(
+		|input| props.all(
+			|prop| {
+				expected = XmlNsCore.parse(input, prop).map_ok(|doc| doc.root)
+				compact_test_root_with(input, prop, |started| XmlNsCore.Reader.element_with_prepared_leaf(started, compact_test_projection, prepare, accept)) == expected
+					and compact_test_root_with(input, prop, |started| XmlNsCore.Reader.element_with_prepared_leaf(started, compact_test_projection, prepare, decline)) == expected
+			},
+		),
+	)
+}
+
+## Only an exact match to the opening prefix reuses its preparation.
+expect {
+	prepare = |namespace| if (namespace == Uri("urn:opening")) "opening" else "default"
+	project = |stage, prefix, local, _| {
+		namespace = if (prefix == Unprefixed) Uri("urn:other") else Uri("urn:opening")
+		name = { namespace, prefix, local }
+		attributes = [{ name: { namespace: NoNamespace, local: "trace", prefix: Unprefixed }, value: stage }]
+		Ok({ name, bindings: [], attributes })
+	}
+	input = "<p:row xmlns:p='urn:opening' xmlns:q='urn:opening' xmlns='urn:other'><p:c/><q:c/><c/></p:row>"
+	result = compact_test_root_with(input, {}, |started| XmlNsCore.Reader.element_with_prepared_leaf(started, compact_test_projection, prepare, project))?
+	match result {
+		Element(root) => match root.children {
+			[Element(opening), Element(alias), Element(default)] =>
+				root.attributes.is_empty()
+					and opening.name.prefix == Prefix("p")
+					and opening.attributes.map(|attribute| attribute.value) == ["opening"]
+					and alias.attributes.is_empty()
+					and default.name.namespace == Uri("urn:other")
+					and default.attributes.map(|attribute| attribute.value) == ["default"]
+			_ => False
+		}
+		_ => False
+	}
 }

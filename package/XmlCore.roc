@@ -455,18 +455,8 @@ XmlCore := {
 		## ```
 		element_with : Reader, { context : ctx, first : open, start : ctx, Str, List(XmlCore.Attribute) -> Try({ context : ctx, open : open }, err), text : Str -> node, end : ctx, open, List(node) -> { context : ctx, node : node } } -> [Element(node, ctx, Reader), Failed(XmlCore.ReadError), Rejected(err, Diagnostic.Location), NotAfterStart]
 		element_with = |input_reader, builder| {
-			if input_reader.cursor.start == no_start {
-				return NotAfterStart
-			}
-			bytes = input_reader.bytes
-			match build_with(input_reader.src, bytes, input_reader.limits, input_reader.cursor, builder.context, builder.first, builder.start, builder.text, builder.end) {
-				Built(built) => Element(built.node, built.context, { ..input_reader, cursor: built.cursor })
-				Unread(failure) => Failed(read_error(bytes, failure))
-				Rejected(error, offset) => {
-					at = position(bytes, offset)
-					Rejected(error, Text({ offset, line: at.line, column: at.column }))
-				}
-			}
+			end = builder.end
+			XmlCore.build_element_with_leaf(input_reader, { context: builder.context, first: builder.first, start: builder.start, text: builder.text, end, leaf: |ctx, open, child| end(ctx, open, [child]) })
 		}
 
 		## Original position and declaration of this pull reader.
@@ -476,6 +466,24 @@ XmlCore := {
 			{ location: Text({ offset: input_reader.cursor.at, line: at.line, column: at.column }), declaration: Box.unbox(input_reader.declaration) }
 		}
 
+	}
+
+	# Accept a leaf constructor so a single child need not be boxed
+	# in a list. Text and end-tag validation keep their previous order.
+	build_element_with_leaf : Reader, { context : ctx, first : open, start : ctx, Str, List(XmlCore.Attribute) -> Try({ context : ctx, open : open }, err), text : Str -> node, end : ctx, open, List(node) -> { context : ctx, node : node }, leaf : ctx, open, node -> { context : ctx, node : node } } -> [Element(node, ctx, Reader), Failed(XmlCore.ReadError), Rejected(err, Diagnostic.Location), NotAfterStart]
+	build_element_with_leaf = |input_reader, builder| {
+		if input_reader.cursor.start == no_start {
+			return NotAfterStart
+		}
+		bytes = input_reader.bytes
+		match build_with(input_reader.src, bytes, input_reader.limits, input_reader.cursor, builder.context, builder.first, builder.start, builder.text, builder.end, builder.leaf) {
+			Built(built) => Element(built.node, built.context, { ..input_reader, cursor: built.cursor })
+			Unread(failure) => Failed(read_error(bytes, failure))
+			Rejected(error, offset) => {
+				at = position(bytes, offset)
+				Rejected(error, Text({ offset, line: at.line, column: at.column }))
+			}
+		}
 	}
 
 	## A [Xml.Reader] positioned before the root element, after reading and
@@ -1325,8 +1333,8 @@ slice_str = |src, bytes, start, end| {
 # `build_element` for a tree of the caller's type: `start` and `end` make
 # what an element is, and `text` what text is. The same helpers check the
 # same rules; only what is built differs.
-build_with : Str, List(U8), Limits, Cursor, ctx, open, (ctx, Str, List(XmlCore.Attribute) -> Try({ context : ctx, open : open }, err)), (Str -> node), (ctx, open, List(node) -> { context : ctx, node : node }) -> [Built({ node : node, context : ctx, cursor : Cursor }), Unread(ReadFailure), Rejected(err, U64)]
-build_with = |src, bytes, limits, r, context, first, on_start, on_text, on_end| {
+build_with : Str, List(U8), Limits, Cursor, ctx, open, (ctx, Str, List(XmlCore.Attribute) -> Try({ context : ctx, open : open }, err)), (Str -> node), (ctx, open, List(node) -> { context : ctx, node : node }), (ctx, open, node -> { context : ctx, node : node }) -> [Built({ node : node, context : ctx, cursor : Cursor }), Unread(ReadFailure), Rejected(err, U64)]
+build_with = |src, bytes, limits, r, context, first, on_start, on_text, on_end, on_leaf| {
 	outer = r.open.drop_last(1)
 	if r.pending_end {
 		closed = outer.is_empty()
@@ -1334,7 +1342,14 @@ build_with = |src, bytes, limits, r, context, first, on_start, on_text, on_end| 
 		return Built({ node: ended.node, context: ended.context, cursor: { ..r, open: outer, pending_end: False, closed, start: no_start } })
 	}
 	var $context = context
-	var $frames = []
+	# Depth determines whether the immediate parent is present. The
+	# inactive slot can refer to the root, which this build already owns.
+	root_depth = r.open.len()
+	var $parent_open = first
+	var $parent_range = { start: 0.U64, end: 0.U64 }
+	var $parent_first_child = 0.U64
+	var $parents = []
+	var $depth = root_depth
 	var $current = first
 	var $range = r.open.last() ?? { start: 0, end: 0 }
 	var $first_child = 0
@@ -1361,25 +1376,35 @@ build_with = |src, bytes, limits, r, context, first, on_start, on_text, on_end| 
 							Ok(tag) => tag
 							Err(failure) => return Unread(failure)
 						}
-					ended = on_end($context, $current, copy_from($nodes, $first_child))
-					$context = ended.context
-					match $frames.last() {
-						Err(_) => {
-							closed = outer.is_empty()
-							return Built({ node: ended.node, context: $context, cursor: { ..r, pos: end_tag.pos, open: outer, closed, start: no_start, at, elements: $elements } })
-						}
-
-						Ok(parent) => {
-							$frames = $frames.drop_last(1)
-							$nodes = truncate($nodes, $first_child).append(ended.node)
-							$current = parent.open
-							$range = parent.range
-							$first_child = parent.first_child
-							$pos = end_tag.pos
-						}
+					if $depth == root_depth {
+						ended = on_end($context, $current, copy_from($nodes, $first_child))
+						closed = outer.is_empty()
+						return Built({ node: ended.node, context: ended.context, cursor: { ..r, pos: end_tag.pos, open: outer, closed, start: no_start, at, elements: $elements } })
 					}
+					if $nodes.len() == $first_child + 1 {
+						child = $nodes.get($first_child) ?? crash "XML builder child index out of bounds"
+						ended = on_leaf($context, $current, child)
+						$nodes = $nodes.set($first_child, ended.node) ?? crash "XML builder child index out of bounds"
+						$context = ended.context
+					} else {
+						ended = on_end($context, $current, copy_from($nodes, $first_child))
+						$nodes = truncate($nodes, $first_child).append(ended.node)
+						$context = ended.context
+					}
+					$current = $parent_open
+					$range = $parent_range
+					$first_child = $parent_first_child
+					$depth = $depth - 1
+					if $depth > root_depth {
+						older = $parents.last() ?? crash "XML builder parent stack is empty"
+						$parents = $parents.drop_last(1)
+						$parent_open = older.open
+						$parent_range = older.range
+						$parent_first_child = older.first_child
+					}
+					$pos = end_tag.pos
 				} else {
-					match check_start(limits, r.open.len() + $frames.len(), $elements, at) {
+					match check_start(limits, $depth, $elements, at) {
 						Ok({}) => {}
 						Err(failure) => return Unread(failure)
 					}
@@ -1413,7 +1438,7 @@ build_with = |src, bytes, limits, r, context, first, on_start, on_text, on_end| 
 									Ok(value) => value
 									Err(failure) => return Unread(failure)
 								}
-								ended = on_end(started.context, started.open, [child])
+								ended = on_leaf(started.context, started.open, child)
 								$context = ended.context
 								$nodes = $nodes.append(ended.node)
 								$pos = closed.pos
@@ -1430,7 +1455,13 @@ build_with = |src, bytes, limits, r, context, first, on_start, on_text, on_end| 
 							}
 							_ => {
 								$context = started.context
-								$frames = $frames.append({ open: $current, range: $range, first_child: $first_child })
+								if $depth > root_depth {
+									$parents = $parents.append({ open: $parent_open, range: $parent_range, first_child: $parent_first_child })
+								}
+								$parent_open = $current
+								$parent_range = $range
+								$parent_first_child = $first_child
+								$depth = $depth + 1
 								$current = started.open
 								$range = { start: at + 1, end: at + 1 + tag.name.count_utf8_bytes() }
 								$first_child = $nodes.len()
