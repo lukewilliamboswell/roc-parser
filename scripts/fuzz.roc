@@ -124,6 +124,13 @@ source_identity! = |compiler, root| {
 	for file in Str.from_utf8_lossy(source_files.stdout_bytes).split_on("\u(0)").keep_if(|name| name.ends_with(".roc")) {
 		$source = $source.concat(file.to_utf8()).append(0).concat(Path.read_bytes!(Path.join(root, file))?).append(0)
 	}
+	# roc-star comes from a sibling checkout until it is released, so its
+	# sources and native host libraries (ignored there) enter the identity too.
+	star_root = Path.join(root, "../roc-fuzz")
+	platform_files = Process.run!(["git", "-C", Path.display(star_root), "ls-files", "--cached", "--others", "-z", "platform"], root, [], 30_000)?
+	for file in Str.from_utf8_lossy(platform_files.stdout_bytes).split_on("\u(0)").keep_if(|name| name != "") {
+		$source = $source.concat("../roc-fuzz/${file}".to_utf8()).append(0).concat(Process.digest!(Path.read_bytes!(Path.join(star_root, file))?)?.to_utf8()).append(0)
+	}
 	version = Process.run!([compiler, "version"], root, [], 30_000)?
 	compiler_hash = Process.digest!(Path.read_bytes!(Path.utf8(compiler))?)?
 	Process.digest!($source.concat(version.stdout_bytes).concat(compiler_hash.to_utf8()))
