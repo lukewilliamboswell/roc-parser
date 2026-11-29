@@ -1559,21 +1559,21 @@ parse_start_tag = |src, bytes, start, max_attributes| {
 		before_space = $pos
 		$pos = skip_space(bytes, $pos)
 		if bytes.get($pos) == Ok('>') {
-			return Ok({ name: slice_str(src, bytes, name_start, name_end_at), name_end: name_end_at, attributes: $attributes, empty: False, pos: $pos + 1 })
+			return Ok({ name: name_str(src, bytes, name_start, name_end_at), name_end: name_end_at, attributes: $attributes, empty: False, pos: $pos + 1 })
 		}
 		if bytes.get($pos) == Ok('/') and bytes.get($pos + 1) == Ok('>') {
-			return Ok({ name: slice_str(src, bytes, name_start, name_end_at), name_end: name_end_at, attributes: $attributes, empty: True, pos: $pos + 2 })
+			return Ok({ name: name_str(src, bytes, name_start, name_end_at), name_end: name_end_at, attributes: $attributes, empty: True, pos: $pos + 2 })
 		}
 		if $pos >= bytes.len() {
-			return fail($pos, ExpectedStartTagClose(slice_str(src, bytes, name_start, name_end_at)))
+			return fail($pos, ExpectedStartTagClose(name_str(src, bytes, name_start, name_end_at)))
 		}
 		if $pos == before_space {
-			return fail($pos, ExpectedStartTagSpace(slice_str(src, bytes, name_start, name_end_at)))
+			return fail($pos, ExpectedStartTagSpace(name_str(src, bytes, name_start, name_end_at)))
 		}
 		attribute_name =
 			match parse_name(src, bytes, $pos) {
 				Ok(parsed) => parsed
-				Err(_) => return fail($pos, ExpectedAttributeName(slice_str(src, bytes, name_start, name_end_at)))
+				Err(_) => return fail($pos, ExpectedAttributeName(name_str(src, bytes, name_start, name_end_at)))
 			}
 		if $attributes.len() >= max_attributes {
 			return Err(LimitFail({ limit: Attributes, max: max_attributes, offset: $pos }))
@@ -1751,10 +1751,103 @@ digit_value = |byte| {
 }
 
 # See https://www.w3.org/TR/xml/#NT-Name
+# These are every one-byte XML NameStartChar. A validated one-byte name
+# can use a constant string directly, independent of the source buffer.
+ascii_letter_names : List(Str)
+ascii_letter_names = [
+	"A",
+	"B",
+	"C",
+	"D",
+	"E",
+	"F",
+	"G",
+	"H",
+	"I",
+	"J",
+	"K",
+	"L",
+	"M",
+	"N",
+	"O",
+	"P",
+	"Q",
+	"R",
+	"S",
+	"T",
+	"U",
+	"V",
+	"W",
+	"X",
+	"Y",
+	"Z",
+	"a",
+	"b",
+	"c",
+	"d",
+	"e",
+	"f",
+	"g",
+	"h",
+	"i",
+	"j",
+	"k",
+	"l",
+	"m",
+	"n",
+	"o",
+	"p",
+	"q",
+	"r",
+	"s",
+	"t",
+	"u",
+	"v",
+	"w",
+	"x",
+	"y",
+	"z",
+]
+
+name_str : Str, List(U8), U64, U64 -> Str
+name_str = |src, bytes, start, end| {
+	if end - start == 1 {
+		match bytes.get(start) {
+			Ok('_') => return "_"
+			Ok(':') => return ":"
+			Ok(letter) if letter >= 'A' and letter <= 'Z' =>
+				return ascii_letter_names.get((letter - 'A').to_u64()) ?? ""
+			Ok(letter) if letter >= 'a' and letter <= 'z' =>
+				return ascii_letter_names.get((letter - 'a').to_u64() + 26) ?? ""
+			_ => {}
+		}
+	}
+	slice_str(src, bytes, start, end)
+}
+
+expect {
+	List.repeat({}, 128).map_with_index(|_, at| at.to_u8_wrap()).all(
+		|byte| {
+			bytes = ['<', byte, '>']
+			src = Str.from_utf8_lossy(bytes)
+			validated = name_end(bytes, 1)
+			match validated {
+				Ok(2) => {
+					expected = slice_str(src, bytes, 1, 2)
+					name_str(src, bytes, 1, 2) == expected
+						and name_str("", bytes, 1, 2) == expected
+						and parse_start_tag(src, bytes, 0, 0).map_ok(|tag| tag.name) == Ok(expected)
+				}
+				_ => parse_start_tag(src, bytes, 0, 0).is_err()
+			}
+		},
+	)
+}
+
 parse_name : Str, List(U8), U64 -> Try({ val : Str, pos : U64 }, [NotAName])
 parse_name = |src, bytes, start| {
 	end = name_end(bytes, start)?
-	Ok({ val: slice_str(src, bytes, start, end), pos: end })
+	Ok({ val: name_str(src, bytes, start, end), pos: end })
 }
 
 # The end of the name starting at `start`, without building it.
