@@ -219,11 +219,12 @@ XmlNsCore := {
 					)
 					Prefix(prefix) => {
 						opening_namespace = start.name.namespace
+						written_prefix = "${prefix}:"
 						build_element(
 							input_reader,
 							start,
 							projection,
-							|default_namespace| { default: prepare(default_namespace), prefix, opening: prepare(opening_namespace) },
+							|default_namespace| { default: prepare(default_namespace), prefix, written_prefix, opening: prepare(opening_namespace) },
 							|prepared, entries, active, default_namespace, name, attributes, project| {
 								project_prepared_prefix_head(prepared, entries, active, default_namespace, name, attributes, project, prepared_head)
 							},
@@ -639,29 +640,34 @@ project_prepared_head = |prepared, entries, active, default_namespace, name, att
 	Ok(project(expanded.name, [], expanded.attributes))
 }
 
-PreparedScope(prepared) : { default : prepared, prefix : Str, opening : prepared }
+PreparedScope(prepared) : { default : prepared, prefix : Str, written_prefix : Str, opening : prepared }
 
 project_prepared_prefix_head : PreparedScope(prepared), List(Entry), Dict(Str, U64), XmlNsCore.Namespace, Str, List(XmlCore.Attribute), HeadProjector(head), PreparedHead(head, prepared) -> Try(head, [Declares, Invalid(XmlNsCore.Problem)])
 project_prepared_prefix_head = |prepared, entries, active, default_namespace, name, attributes, project, prepared_head| {
 	if has_declaration(attributes) {
 		return Err(Declares)
 	}
-	qname = split_qname(name).map_err(|problem| Invalid(problem))?
-	known = if qname.prefix == "" {
-		Ok({ projection: prepared.default, prefix: Unprefixed })
-	} else if qname.prefix == prepared.prefix {
-		Ok({ projection: prepared.opening, prefix: Prefix(prepared.prefix) })
-	} else {
-		Err(UnknownPrefix)
-	}
-	match known {
-		Ok({ projection, prefix }) if attributes.all(|attribute| !attribute.name.contains(":")) => {
-			match prepared_head(projection, prefix, qname.local, attributes) {
+	qname = if name.starts_with(prepared.written_prefix) {
+		local = name.drop_first_bytes(prepared.written_prefix.count_utf8_bytes()) ? |_| Invalid(NotAQName(name))
+		if !valid_qualified_local(local) {
+			return Err(Invalid(NotAQName(name)))
+		}
+		if attributes.all(|attribute| !attribute.name.contains(":")) {
+			match prepared_head(prepared.opening, Prefix(prepared.prefix), local, attributes) {
 				Ok(head) => return Ok(head)
 				Err(UseExpanded) => {}
 			}
 		}
-		_ => {}
+		{ prefix: prepared.prefix, local }
+	} else {
+		parsed = split_qname(name).map_err(|problem| Invalid(problem))?
+		if parsed.prefix == "" and attributes.all(|attribute| !attribute.name.contains(":")) {
+			match prepared_head(prepared.default, Unprefixed, parsed.local, attributes) {
+				Ok(head) => return Ok(head)
+				Err(UseExpanded) => {}
+			}
+		}
+		parsed
 	}
 	resolved = resolve_checked_element_name(entries, active, default_namespace, qname).map_err(|problem| Invalid(problem))?
 	expanded = resolve_attributes(entries, active, resolved, attributes, True)?
@@ -773,32 +779,36 @@ namespace_declaration = |attribute| {
 # XML Name, so each part only needs a check of its first character.
 split_qname : Str -> Try({ prefix : Str, local : Str }, [NotAQName(Str)])
 split_qname = |name| {
-	# Unprefixed inline names need no temporary byte list.
+	# Keep the allocation-free path for the more common unprefixed name.
 	if !name.contains(":") {
 		return Ok({ prefix: "", local: name })
 	}
-	bytes = name.to_utf8()
-	var $colon = none
-	var $index = 0
-	while $index < bytes.len() {
-		if bytes.get($index) == Ok(':') {
-			if $colon != none {
-				return Err(NotAQName(name))
-			}
-			$colon = $index
-		}
-		$index = $index + 1
-	}
-	if $colon == none {
-		return Ok({ prefix: "", local: name })
-	}
-	if $colon == 0 or $colon + 1 == bytes.len() or !starts_ncname(bytes, $colon + 1) {
+	{ before: prefix, after: local } = name.split_first(":") ? |_| NotAQName(name)
+	if prefix.is_empty() {
 		return Err(NotAQName(name))
 	}
-	prefix = name.drop_last_bytes(bytes.len() - $colon) ?? ""
-	local = name.drop_first_bytes($colon + 1) ?? ""
-	Ok({ prefix, local })
+	check_qname_local(name, prefix, local)
 }
+
+check_qname_local : Str, Str, Str -> Try({ prefix : Str, local : Str }, [NotAQName(Str)])
+check_qname_local = |name, prefix, local| {
+	if (valid_qualified_local(local)) Ok({ prefix, local }) else Err(NotAQName(name))
+}
+
+valid_qualified_local : Str -> Bool
+valid_qualified_local = |local| {
+	if local.is_empty() or local.contains(":") {
+		return False
+	}
+	first = match local.iter_utf8().next() {
+		One({ item, .. }) => item
+		_ => return False
+	}
+	if (first < 0x80) ascii_ncname_start(first) else starts_ncname(local.to_utf8(), 0)
+}
+
+ascii_ncname_start : U8 -> Bool
+ascii_ncname_start = |byte| !(byte >= '0' and byte <= '9') and byte != '-' and byte != '.'
 
 # Whether the name character at `pos` may start an NCName: anything but a
 # digit, '-', '.', U+00B7, a combining mark U+0300-U+036F, or U+203F-U+2040.
@@ -806,7 +816,7 @@ starts_ncname : List(U8), U64 -> Bool
 starts_ncname = |bytes, pos| {
 	byte = bytes.get(pos) ?? 0
 	if byte < 0x80 {
-		!(byte >= '0' and byte <= '9') and byte != '-' and byte != '.'
+		ascii_ncname_start(byte)
 	} else {
 		second = bytes.get(pos + 1) ?? 0
 		third = bytes.get(pos + 2) ?? 0
@@ -918,17 +928,20 @@ build_element = |reader, start, projection, prepare, fast_head| {
 	# the context, so a document pays at most one extra partial pass.
 	default_namespace = if (start.name.prefix == Unprefixed) start.name.namespace else lookup_default(entries, active)
 	prepared = prepare(default_namespace)
-	fast = XmlCore.build_element_with_leaf(reader.inner, {
-		context: {},
-		first: project(start.name, start.bindings, start.attributes),
-		start: |{}, name, attributes| {
-			open = fast_head(prepared, entries, active, default_namespace, name, attributes, project)?
-			Ok({ context: {}, open })
+	fast = XmlCore.build_element_with_leaf(
+		reader.inner,
+		{
+			context: {},
+			first: project(start.name, start.bindings, start.attributes),
+			start: |{}, name, attributes| {
+				open = fast_head(prepared, entries, active, default_namespace, name, attributes, project)?
+				Ok({ context: {}, open })
+			},
+			text,
+			end: |{}, open, children| { context: {}, node: branch(open, children) },
+			leaf: |{}, open, child| { context: {}, node: leaf(open, child) },
 		},
-		text,
-		end: |{}, open, children| { context: {}, node: branch(open, children) },
-		leaf: |{}, open, child| { context: {}, node: leaf(open, child) },
-	})
+	)
 	match fast {
 		Element(node, _, rest) => {
 			# The element's own declarations go out of scope after it.
@@ -952,31 +965,34 @@ build_scoped = |reader, start, projection| {
 	outer_frames = scope.frames.drop_last(1)
 	outer_names = scope.names.drop_last(1)
 	mark = scope.frames.last() ?? 0
-	built = XmlCore.build_element_with_leaf(reader.inner, {
-		context: { entries: scope.entries, active: scope.active },
-		first: { head: project(start.name, start.bindings, start.attributes), mark },
-		start: |bound, name, attributes| {
-			at_mark = bound.entries.len()
-			if has_declaration(attributes) {
-				declared = resolve_start({ entries: bound.entries, active: bound.active, frames: [], names: [] }, name, attributes)?
-				Ok({ context: { entries: declared.scope.entries, active: declared.scope.active }, open: { head: project(declared.name, declared.bindings, declared.attributes), mark: at_mark } })
-			} else {
-				names = resolve_names(bound.entries, bound.active, lookup_default(bound.entries, bound.active), name, attributes, False).map_err(problem_of_names)?
-				Ok({ context: bound, open: { head: project(names.name, [], names.attributes), mark: at_mark } })
-			}
+	built = XmlCore.build_element_with_leaf(
+		reader.inner,
+		{
+			context: { entries: scope.entries, active: scope.active },
+			first: { head: project(start.name, start.bindings, start.attributes), mark },
+			start: |bound, name, attributes| {
+				at_mark = bound.entries.len()
+				if has_declaration(attributes) {
+					declared = resolve_start({ entries: bound.entries, active: bound.active, frames: [], names: [] }, name, attributes)?
+					Ok({ context: { entries: declared.scope.entries, active: declared.scope.active }, open: { head: project(declared.name, declared.bindings, declared.attributes), mark: at_mark } })
+				} else {
+					names = resolve_names(bound.entries, bound.active, lookup_default(bound.entries, bound.active), name, attributes, False).map_err(problem_of_names)?
+					Ok({ context: bound, open: { head: project(names.name, [], names.attributes), mark: at_mark } })
+				}
+			},
+			text,
+			end: |bound, open, children| {
+				node = branch(open.head, children)
+				context = if (bound.entries.len() > open.mark) unbind(bound.entries, bound.active, open.mark) else bound
+				{ context, node }
+			},
+			leaf: |bound, open, child| {
+				node = leaf(open.head, child)
+				context = if (bound.entries.len() > open.mark) unbind(bound.entries, bound.active, open.mark) else bound
+				{ context, node }
+			},
 		},
-		text,
-		end: |bound, open, children| {
-			node = branch(open.head, children)
-			context = if (bound.entries.len() > open.mark) unbind(bound.entries, bound.active, open.mark) else bound
-			{ context, node }
-		},
-		leaf: |bound, open, child| {
-			node = leaf(open.head, child)
-			context = if (bound.entries.len() > open.mark) unbind(bound.entries, bound.active, open.mark) else bound
-			{ context, node }
-		},
-	})
+	)
 	match built {
 		Element(node, bound, rest) => Element(node, { inner: rest, scope: { entries: bound.entries, active: bound.active, frames: outer_frames, names: outer_names }, last_start: NotStarted })
 		Failed(error) => Failed(widen(error))
@@ -2314,6 +2330,9 @@ expect {
 		"<row><c r='1' t='n' xmlnsfoo='kept'><v>5</v></c></row>",
 		"<row xmlns='urn:r'><c r='é&#x20;y' s='0' t='&#x6e;'/><c/><v>5</v></row>",
 		"<row xmlns:p='urn:p'><p:c r='plain'/><c p:r='qualified' r='plain'/></row>",
+		"<p:row xmlns:p='urn:p'><p:0a/></p:row>",
+		"<p:row xmlns:p='urn:p'><p:a:b/></p:row>",
+		"<p:row xmlns:p='urn:p'><p:é p:r='qualified'/><p:c r='plain'/></p:row>",
 		"<row xmlns:p='urn:p' xmlns:q='urn:p'><c p:r='one' q:r='two'/></row>",
 		"<row xmlns:p='urn:p'><c p:r='one' q:r='two' xmlns:q='urn:p'/></row>",
 		"<row><p:c p:r='first' xmlns:p='urn:p'/><c r='second'/></row>",
@@ -2473,4 +2492,12 @@ expect {
 		}
 		_ => False
 	}
+}
+
+## QName projection keeps ASCII and non-ASCII local-start validation.
+expect {
+	valid = [("a", "", "a"), ("p:c", "p", "c"), ("p:_", "p", "_"), ("p:É", "p", "É"), ("préfixe:中", "préfixe", "中"), ("p:𐐀", "p", "𐐀"), ("p:a·", "p", "a·"), ("p:a\u(301)", "p", "a\u(301)")]
+	invalid = [":", "a:", ":a", "p:c:d", "p:0a", "p:-", "p:.", "p:·a", "p:\u(300)a", "p:\u(36F)a", "p:\u(203F)a", "p:\u(2040)a"]
+	valid.all(|(name, prefix, local)| split_qname(name) == Ok({ prefix, local }))
+		and invalid.all(|name| split_qname(name) == Err(NotAQName(name)))
 }

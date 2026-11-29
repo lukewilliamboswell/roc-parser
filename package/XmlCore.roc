@@ -601,6 +601,7 @@ Cursor : { pos : U64, open : List({ start : U64, end : U64 }), pending_end : Boo
 
 StartTag : {
 	name : Str,
+	name_end : U64,
 	attributes : List(XmlCore.Attribute),
 	empty : Bool,
 	pos : U64,
@@ -819,7 +820,7 @@ step = |src, bytes, limits, r| {
 	check_start(limits, r.open.len(), r.elements, at)?
 	tag = parse_start_tag(src, bytes, at, limits.attributes)?
 	elements = r.elements + 1
-	open = r.open.append({ start: at + 1, end: at + 1 + tag.name.count_utf8_bytes() })
+	open = r.open.append({ start: at + 1, end: tag.name_end })
 	Ok(Ev(Start({ name: tag.name, attributes: tag.attributes }), { ..r, pos: tag.pos, open, pending_end: tag.empty, start: at, at, elements }))
 }
 
@@ -980,13 +981,24 @@ scan_content = |src, bytes, namespaces, start| {
 # whose name is the input range `expected`.
 read_end_tag : Str, List(U8), U64, { start : U64, end : U64 } -> Try({ name_end : U64, pos : U64 }, ReadFailure)
 read_end_tag = |src, bytes, at, expected| {
-	# The expected name has already passed XML name validation. A matching
-	# spelling immediately followed by '>' needs neither a second name scan
-	# nor whitespace handling. Other inputs take the diagnostic path below.
-	known_end = at + 2 + expected.end - expected.start
-	if expected.end > expected.start and bytes.get(known_end) == Ok('>') and same_bytes(bytes, at + 2, expected.start, expected.end - expected.start) {
-		return Ok({ name_end: known_end, pos: known_end + 1 })
+	known = matching_end(bytes, at, expected)
+	if known != 0 {
+		return Ok({ name_end: known - 1, pos: known })
 	}
+	read_end_tag_with_diagnostics(src, bytes, at, expected)
+}
+
+# Zero denotes a spelling that needs the general end-tag parser. The source
+# string is only needed for diagnostics and is kept off this path.
+matching_end : List(U8), U64, { start : U64, end : U64 } -> U64
+matching_end = |bytes, at, expected| {
+	length = expected.end - expected.start
+	known_end = at + 2 + length
+	if (length > 0 and bytes.get(known_end) == Ok('>') and same_bytes(bytes, at + 2, expected.start, length)) known_end + 1 else 0
+}
+
+read_end_tag_with_diagnostics : Str, List(U8), U64, { start : U64, end : U64 } -> Try({ name_end : U64, pos : U64 }, ReadFailure)
+read_end_tag_with_diagnostics = |src, bytes, at, expected| {
 	end =
 		match name_end(bytes, at + 2) {
 			Ok(pos) => pos
@@ -1083,12 +1095,12 @@ build_element = |src, bytes, limits, r, name, attributes| {
 						leaf = scan(src, bytes, limits.namespaces, tag.pos)?
 						match leaf {
 							TextUntil(text, close_at) if bytes.get(close_at + 1) == Ok('/') => {
-								closed = read_end_tag(src, bytes, close_at, { start: at + 1, end: at + 1 + tag.name.count_utf8_bytes() })?
+								closed = read_end_tag(src, bytes, close_at, { start: at + 1, end: tag.name_end })?
 								$nodes = $nodes.append(Element({ name: tag.name, attributes: tag.attributes, children: [Text(text)] }))
 								$pos = closed.pos
 							}
 							TagAt(close_at) if bytes.get(close_at + 1) == Ok('/') => {
-								closed = read_end_tag(src, bytes, close_at, { start: at + 1, end: at + 1 + tag.name.count_utf8_bytes() })?
+								closed = read_end_tag(src, bytes, close_at, { start: at + 1, end: tag.name_end })?
 								$nodes = $nodes.append(Element({ name: tag.name, attributes: tag.attributes, children: [] }))
 								$pos = closed.pos
 							}
@@ -1096,7 +1108,7 @@ build_element = |src, bytes, limits, r, name, attributes| {
 								$open = $open.append({ name: $name, attributes: $attributes, range: $range, first_child: $first_child })
 								$name = tag.name
 								$attributes = tag.attributes
-								$range = { start: at + 1, end: at + 1 + tag.name.count_utf8_bytes() }
+								$range = { start: at + 1, end: tag.name_end }
 								$first_child = $nodes.len()
 							}
 						}
@@ -1357,11 +1369,14 @@ build_with = |src, bytes, limits, r, context, first, on_start, on_text, on_end, 
 	var $elements = r.elements
 	var $pos = r.pos
 	while True {
-		scanned =
+		scanned = if bytes.get($pos) == Ok('<') and starts_tag(bytes, $pos) {
+			TagAt($pos)
+		} else {
 			match scan(src, bytes, limits.namespaces, $pos) {
 				Ok(next) => next
 				Err(failure) => return Unread(failure)
 			}
+		}
 		match scanned {
 			TextUntil(text, pos) => {
 				$nodes = $nodes.append(on_text(text))
@@ -1371,15 +1386,19 @@ build_with = |src, bytes, limits, r, context, first, on_start, on_text, on_end, 
 			EndOfInput(pos) => return Unread(XmlFail({ offset: pos, problem: UnclosedElement(slice_str(src, bytes, $range.start, $range.end)) }))
 			TagAt(at) =>
 				if bytes.get(at + 1) == Ok('/') {
-					end_tag =
-						match read_end_tag(src, bytes, at, $range) {
-							Ok(tag) => tag
+					known = matching_end(bytes, at, $range)
+					end_pos = if known != 0 {
+						known
+					} else {
+						match read_end_tag_with_diagnostics(src, bytes, at, $range) {
+							Ok(tag) => tag.pos
 							Err(failure) => return Unread(failure)
 						}
+					}
 					if $depth == root_depth {
 						ended = on_end($context, $current, copy_from($nodes, $first_child))
 						closed = outer.is_empty()
-						return Built({ node: ended.node, context: ended.context, cursor: { ..r, pos: end_tag.pos, open: outer, closed, start: no_start, at, elements: $elements } })
+						return Built({ node: ended.node, context: ended.context, cursor: { ..r, pos: end_pos, open: outer, closed, start: no_start, at, elements: $elements } })
 					}
 					if $nodes.len() == $first_child + 1 {
 						child = $nodes.get($first_child) ?? crash "XML builder child index out of bounds"
@@ -1402,7 +1421,7 @@ build_with = |src, bytes, limits, r, context, first, on_start, on_text, on_end, 
 						$parent_range = older.range
 						$parent_first_child = older.first_child
 					}
-					$pos = end_tag.pos
+					$pos = end_pos
 				} else {
 					match check_start(limits, $depth, $elements, at) {
 						Ok({}) => {}
@@ -1425,33 +1444,49 @@ build_with = |src, bytes, limits, r, context, first, on_start, on_text, on_end, 
 						$context = ended.context
 						$nodes = $nodes.append(ended.node)
 					} else {
-						leaf = match scan(src, bytes, limits.namespaces, tag.pos) {
-							Ok(value) => value
-							Err(failure) => return Unread(failure)
+						leaf = if bytes.get(tag.pos) == Ok('<') and starts_tag(bytes, tag.pos) {
+							TagAt(tag.pos)
+						} else {
+							match scan(src, bytes, limits.namespaces, tag.pos) {
+								Ok(value) => value
+								Err(failure) => return Unread(failure)
+							}
 						}
 						match leaf {
 							TextUntil(text, close_at) if bytes.get(close_at + 1) == Ok('/') => {
 								# Keep callback order: text is observed before validating
 								# its following end tag, and end runs only after success.
 								child = on_text(text)
-								closed = match read_end_tag(src, bytes, close_at, { start: at + 1, end: at + 1 + tag.name.count_utf8_bytes() }) {
-									Ok(value) => value
-									Err(failure) => return Unread(failure)
+								expected = { start: at + 1, end: tag.name_end }
+								known = matching_end(bytes, close_at, expected)
+								end_pos = if known != 0 {
+									known
+								} else {
+									match read_end_tag_with_diagnostics(src, bytes, close_at, expected) {
+										Ok(value) => value.pos
+										Err(failure) => return Unread(failure)
+									}
 								}
 								ended = on_leaf(started.context, started.open, child)
 								$context = ended.context
 								$nodes = $nodes.append(ended.node)
-								$pos = closed.pos
+								$pos = end_pos
 							}
 							TagAt(close_at) if bytes.get(close_at + 1) == Ok('/') => {
-								closed = match read_end_tag(src, bytes, close_at, { start: at + 1, end: at + 1 + tag.name.count_utf8_bytes() }) {
-									Ok(value) => value
-									Err(failure) => return Unread(failure)
+								expected = { start: at + 1, end: tag.name_end }
+								known = matching_end(bytes, close_at, expected)
+								end_pos = if known != 0 {
+									known
+								} else {
+									match read_end_tag_with_diagnostics(src, bytes, close_at, expected) {
+										Ok(value) => value.pos
+										Err(failure) => return Unread(failure)
+									}
 								}
 								ended = on_end(started.context, started.open, [])
 								$context = ended.context
 								$nodes = $nodes.append(ended.node)
-								$pos = closed.pos
+								$pos = end_pos
 							}
 							_ => {
 								$context = started.context
@@ -1463,7 +1498,7 @@ build_with = |src, bytes, limits, r, context, first, on_start, on_text, on_end, 
 								$parent_first_child = $first_child
 								$depth = $depth + 1
 								$current = started.open
-								$range = { start: at + 1, end: at + 1 + tag.name.count_utf8_bytes() }
+								$range = { start: at + 1, end: tag.name_end }
 								$first_child = $nodes.len()
 							}
 						}
@@ -1506,36 +1541,39 @@ truncate = |nodes, len| {
 # See https://www.w3.org/TR/xml/#NT-STag and https://www.w3.org/TR/xml/#NT-EmptyElemTag
 parse_start_tag : Str, List(U8), U64, U64 -> Try(StartTag, ReadFailure)
 parse_start_tag = |src, bytes, start, max_attributes| {
-	name =
-		match parse_name(src, bytes, start + 1) {
-			Ok(parsed) => parsed
-			Err(_) => return fail(start + 1, ExpectedStartTagName)
+	name_start = start + 1
+	# Keep the validated opening name as a range through the attribute loop.
+	# Only the completed tag and specific diagnostics need its string.
+	name_end_at =
+		match name_end(bytes, name_start) {
+			Ok(pos) => pos
+			Err(_) => return fail(name_start, ExpectedStartTagName)
 		}
 	var $attributes = []
 	# The Unique Att Spec check scans the few attributes most elements have,
 	# and switches to a set once there are many, so it stays linear without
 	# hashing every name of every element.
 	var $seen = Set.empty()
-	var $pos = name.pos
+	var $pos = name_end_at
 	while True {
 		before_space = $pos
 		$pos = skip_space(bytes, $pos)
 		if bytes.get($pos) == Ok('>') {
-			return Ok({ name: name.val, attributes: $attributes, empty: False, pos: $pos + 1 })
+			return Ok({ name: slice_str(src, bytes, name_start, name_end_at), name_end: name_end_at, attributes: $attributes, empty: False, pos: $pos + 1 })
 		}
 		if bytes.get($pos) == Ok('/') and bytes.get($pos + 1) == Ok('>') {
-			return Ok({ name: name.val, attributes: $attributes, empty: True, pos: $pos + 2 })
+			return Ok({ name: slice_str(src, bytes, name_start, name_end_at), name_end: name_end_at, attributes: $attributes, empty: True, pos: $pos + 2 })
 		}
 		if $pos >= bytes.len() {
-			return fail($pos, ExpectedStartTagClose(name.val))
+			return fail($pos, ExpectedStartTagClose(slice_str(src, bytes, name_start, name_end_at)))
 		}
 		if $pos == before_space {
-			return fail($pos, ExpectedStartTagSpace(name.val))
+			return fail($pos, ExpectedStartTagSpace(slice_str(src, bytes, name_start, name_end_at)))
 		}
 		attribute_name =
 			match parse_name(src, bytes, $pos) {
 				Ok(parsed) => parsed
-				Err(_) => return fail($pos, ExpectedAttributeName(name.val))
+				Err(_) => return fail($pos, ExpectedAttributeName(slice_str(src, bytes, name_start, name_end_at)))
 			}
 		if $attributes.len() >= max_attributes {
 			return Err(LimitFail({ limit: Attributes, max: max_attributes, offset: $pos }))
