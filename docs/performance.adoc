@@ -3,69 +3,68 @@
 :idprefix: _
 :idseparator: _
 
-Use this chapter to assess memory, bound untrusted input and choose what to
-measure. Throughput depends on the compiler, document shape and result your
-application needs. See <<benchmarks>> for reproducible comparisons.
-
 [#performance-summary]
-== Summary
+== Measure the workload you deploy
 
-Measure the package release and compiler you will deploy, using representative
-inputs and increasing sizes. Keep elapsed time, allocation traffic and resident
-memory separate. Benchmark reports record their source and toolchain identities;
-old measurements do not establish the performance of a current nightly.
+Benchmark the compiler, parser release and document shapes your application
+uses. Measure elapsed time, allocation traffic and resident memory separately.
+For a change in parser cost, run the
+xref:benchmarks.adoc#benchmarks-growth[scaling checks] at increasing sizes.
+For throughput on fixed documents, use the
+xref:benchmarks.adoc#benchmarks[comparison harness].
 
 [#performance-fit]
-== Choose an appropriate workload
+== Choose a result and a source
 
-roc-parser is a pure-Roc package that returns typed values and structured errors.
-CSV, QIF and OFX provide incremental readers and writers through builtin
-`Iter` and `Stream`; see <<streaming>>. Their whole-document convenience
-functions collect results in memory. The other formats require complete input.
-XML provides event readers over an in-memory source. Measure the representation
-and source lifetime needed by your application.
+Use a whole-document parser if you need a complete tree or a list of records.
+For incremental processing, CSV, QIF, OFX and JSON provide record readers and
+writers. HTTP and XML provide event readers. See
+xref:streaming.adoc#streaming[Read and write documents in chunks] for the
+`Iter` and `Stream` interfaces.
 
-A parser returning a full tree does different work from a tokenizer returning
-borrowed events. Compare the representation and validation your caller actually
-needs, rather than selecting a library from a single throughput ratio.
+When comparing a collector with an event reader, include the work the consumer
+does. Building a tree from borrowed events can change both throughput and memory
+use. Keep the input alive for as long as the consumer needs it.
 
 [#performance-complexity]
 == Bound work on untrusted input
 
-The format parsers use byte scanners, explicit state and bounded nesting.
-Per-input deadlines in the <<property-testing,property tests>> detect excessive
-work; a bounded search does not prove a complexity bound for every input.
+Set byte and nesting limits before you accept untrusted documents.
+Per-input deadlines in the xref:property-testing.adoc#property-testing[property tests]
+catch expensive inputs during development. They do not limit your application.
 
 * YAML rejects nesting deeper than 100 levels across block and flow collections.
-  Nested flow collections can rescan their contents, so depth matters as well as
-  byte length.
-* XML uses an explicit element stack rather than native call-stack recursion.
-* HTML, SVG and MathML expose source, depth, element/node, attribute, diagnostic,
-  slot and progress limits. HTML recovery has a proportional work budget. Markup
-  campaigns and scaling benchmarks run locally; see xref:markup.adoc#markup[web markup].
+  Nested flow collections can rescan their contents, so depth matters as well as byte length.
+* XML keeps an explicit element stack. Whole-document parsing defaults to
+  unlimited depth. Set xref:xml.adoc#xml-untrusted[reader limits] to bound
+  nesting, elements and attributes.
+* HTML, SVG and MathML let you cap source length, depth, nodes, attributes,
+  diagnostics and template slots. HTML also limits recovery work in proportion
+  to input length. See xref:markup.adoc#markup[Web markup].
 * JSON uses an explicit stack and rejects nesting deeper than 128 levels by
-  default. `JsonValue.Options` also limits items, string bytes and number length.
-  Large objects use a hash table to detect repeated keys.
-* HTTP rejects ambiguous message framing; see <<http>>.
-* CSV and Markdown scan bytes with explicit state. Test deeply nested Markdown
-  containers, long whitespace runs and unmatched delimiters when changing them.
+  default. `JsonValue.Props` also limits items, string bytes and number length.
+* HTTP streaming readers bound headers, trailers, lines and body chunks.
+  See xref:http.adoc#http-streaming[chunked HTTP messages].
+* For CSV, include long quoted fields that cross many chunks in your tests.
+  For Markdown, try nested containers, whitespace runs and unmatched delimiters.
 
-Recursive custom combinators still use the call stack. Impose a nesting limit
-for untrusted recursive formats and test the limit and the first rejected input.
+Recursive custom combinators use the call stack. Impose a nesting limit
+and test the deepest accepted input and the first rejected one.
 
 [#performance-memory]
 == Memory behaviour
 
 For whole-document APIs, the complete input and parsed values contribute to
 peak memory. Chunk readers retain the current source chunk, bounded unfinished
-syntax and format context; collecting their results adds retained output. Allocation
-traffic also depends on how many fields, nodes and decoded strings are created;
-byte length alone does not describe the workload.
+syntax and format context. Collecting their results adds retained output.
+Two documents of the same byte length can contain very different numbers of
+fields, nodes and decoded strings.
 
-Text without escapes can share the input: XML text and attributes, YAML scalars
-and keys, JSON strings and number text, and HTTP field values use slices where
-possible. Rewritten escapes, entities and block scalars need new bytes. A
-`Content-Length` body shares input memory; a chunked body is assembled.
+XML text and attributes, YAML scalars and keys, JSON strings and number
+text, and HTTP field values can share slices of the input. Rewritten escapes,
+entities and block scalars need new bytes. For whole HTTP messages, a
+`Content-Length` body shares input memory and the parser assembles a
+chunked body.
 
 A small retained slice can keep a large input alive. Copy values deliberately
 when the caller must release the original document. Measure retained memory
@@ -74,8 +73,7 @@ separately from cumulative requested bytes and process RSS.
 [#performance-fairness]
 == Compare equivalent work
 
-Benchmark drivers read input before the timed loop, consume the result and
-record failures. Review their source when comparing libraries:
+Check what each driver does inside its timed loop.
 
 * A tree builder, tokenizer and borrowed-event reader return different results.
 * Parsers differ in accepted syntax, duplicate-key policy and validation.
@@ -91,9 +89,11 @@ rejections and resource limits separately from successful timings.
 [#performance-why]
 == Costs to measure
 
-Building an owned result tree allocates and later frees lists, strings and
-records. Sharing introduces reference-count work. Repeated conversion or
-reconstruction of text can add copies even when the parser's scanner is linear.
+A decoder that copies an unfinished field on every chunk can request quadratic
+space in total even when its peak live memory stays linear. Feed the same field
+in one-byte chunks and compare requested bytes as its length doubles. If the
+total quadruples, check whether an old reference to the buffer survives an
+append.
 
 Profile the deployed compiler and backend before naming a cause. Keep a minimal
 control that distinguishes scanning, decoding and result construction. Changes
@@ -110,7 +110,7 @@ The gain depends on the distance between matches and the amount of result
 construction after each match.
 
 The parsers track byte offsets and return slices where possible. Converting
-bytes with `Str.from_utf8` validates UTF-8; XML can instead cut names and text
+bytes with `Str.from_utf8` validates UTF-8. XML can cut names and text
 from an already validated string with boundary-checked byte slices. Sharing
 avoids copies but retains the original allocation while a slice is reachable.
 
@@ -121,13 +121,13 @@ avoids copies but retains the original allocation while a slice is reachable.
 * Prefer run scanners such as `Parser.chomp_while`, `Parser.chomp_until` and
   `Parser.Utf8.ByteClass` to one combinator call and append per byte.
 * Keep backtracking shallow. `Parser.one_of` and `Parser.alt` retry from the same
-  position; dispatch on a leading keyword or punctuation when practical.
+  position. Dispatch on a leading keyword or punctuation when practical.
 * Build structured problems on the failure path and render diagnostic text at
   display boundaries.
 * Avoid converting literals to byte lists or rebuilding lookup lists in a loop.
 * Slice complete runs and convert text once per value the caller keeps.
-* Separate outer record/line scanning from combinators for smaller pieces; see
-  <<choosing-an-approach>>.
+* Separate outer record/line scanning from combinators for smaller pieces. See
+  xref:choosing-an-approach.adoc#choosing-an-approach[Choosing an approach].
 * Measure increasing sizes and adversarial orders. Time or requested bytes that
   grow faster than the input need investigation even if allocation counts look
   linear. The drivers in `bench/roc/` provide reproducible starting points.
