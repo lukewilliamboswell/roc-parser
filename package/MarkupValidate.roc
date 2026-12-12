@@ -101,11 +101,14 @@ MarkupValidate :: [].{
 			}
 			$index = $index + 1
 		}
+		# Only authored text slots establish a parent's admissibility. Clone
+		# provenance exempts just that slot, even when siblings share its parent.
+		var $allowed_parents = Set.empty()
 		for slot in plan.metadata().slots {
 			match slot.target {
 				TextSlot(target) => {
 					match $parents.get(target.node) {
-						Ok(parent) => {
+						Ok(parent) if !$allowed_parents.contains(parent) => {
 							node = plan.metadata().parsed.tree.nodes.get(parent) ?? return Err(InvalidMarkup(Diagnostic.{ problem: Unsupported(InvalidSlotParent), location: LineColumn({ line: 1, column: 1 }), path: [] }))
 							match node.kind {
 								Element(name) => {
@@ -113,17 +116,18 @@ MarkupValidate :: [].{
 										Cloned(_) => True
 										_ => False
 									}
-									html_nothing = member(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr", "selectedcontent"], name.local) or (name.local == "option" and node.attributes.any(|a| a.name.namespace == NoNamespace and a.name.local == "label") and node.attributes.any(|a| a.name.namespace == NoNamespace and a.name.local == "value"))
-									allowed = copied or if (name.namespace == Uri(MarkupCore.svg_namespace)) !svg_elements(name.local) or member(["text", "tspan", "textPath", "title", "desc", "metadata", "foreignObject", "script", "style"], name.local) else if (name.namespace == Uri(MarkupCore.mathml_namespace)) !math_elements(name.local) or member(["mi", "mn", "mo", "ms", "mtext", "annotation", "annotation-xml"], name.local) else if (name.namespace == Uri(MarkupCore.html_namespace)) !html_nothing and !member(["selectedcontent", "html", "head", "table", "thead", "tbody", "tfoot", "tr", "colgroup", "ul", "ol", "menu", "dl", "select", "optgroup", "picture"], name.local) else True
-									if !allowed {
-										at = (plan.metadata().parsed.source).position(slot.location.start)
-										return Err(InvalidMarkup(Diagnostic.{ problem: Interpolation({ index: slot.index, reason: TextHoleForbidden(name.local) }), location: LineColumn({ line: at.line, column: at.column }), path: [] }))
+									if !copied {
+										if !allows_text_hole(name, node.attributes) {
+											at = (plan.metadata().parsed.source).position(slot.location.start)
+											return Err(InvalidMarkup(Diagnostic.{ problem: Interpolation({ index: slot.index, reason: TextHoleForbidden(name.local) }), location: LineColumn({ line: at.line, column: at.column }), path: [] }))
+										}
+										$allowed_parents = $allowed_parents.insert(parent)
 									}
 								}
 								_ => {}
 							}
 						}
-						Err(_) => {}
+						_ => {}
 					}
 				}
 				_ => {}
@@ -151,6 +155,37 @@ MarkupValidate :: [].{
 		value_grammar(svg, element, attr)
 	} else {
 		Language(ExtensionAttribute)
+	}
+}
+
+allows_text_hole : MarkupCore.Name, List(MarkupCore.Attribute) -> Bool
+allows_text_hole = |name, attributes| {
+	if name.namespace == Uri(MarkupCore.svg_namespace) {
+		!svg_elements(name.local) or member(["text", "tspan", "textPath", "title", "desc", "metadata", "foreignObject", "script", "style"], name.local)
+	} else if name.namespace == Uri(MarkupCore.mathml_namespace) {
+		!math_elements(name.local) or member(["mi", "mn", "mo", "ms", "mtext", "annotation", "annotation-xml"], name.local)
+	} else if name.namespace == Uri(MarkupCore.html_namespace) {
+		if name.local == "option" {
+			!attributes.any(|a| a.name.namespace == NoNamespace and a.name.local == "label") or !attributes.any(|a| a.name.namespace == NoNamespace and a.name.local == "value")
+		} else {
+			!member(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr", "selectedcontent", "html", "head", "table", "thead", "tbody", "tfoot", "tr", "colgroup", "ul", "ol", "menu", "dl", "select", "optgroup", "picture"], name.local)
+		}
+	} else {
+		True
+	}
+}
+
+# A clone's exemption cannot authorize an authored sibling in an SVG group.
+expect {
+	plan = MarkupTemplate.parse_segments(["<g>", "", "</g>"], |source| MarkupCore.parse_xml_fragment(source, MarkupCore.svg_namespace, {}), MarkupCore.decode_xml_text)?
+	metadata = plan.metadata()
+	tree = metadata.parsed.tree
+	node = tree.nodes.get(1)?
+	nodes = tree.nodes.set(1, { ..node, origin: Cloned({ source: { start: 3, end: 3 }, at: 3 }) })?
+	projected = MarkupTemplate.rebuild({ ..metadata, parsed: { ..metadata.parsed, tree: { ..tree, nodes } } })
+	match MarkupValidate.text_slots(projected) {
+		Err(InvalidMarkup({ problem: Interpolation({ index: 1, reason: TextHoleForbidden("g") }), .. })) => True
+		_ => False
 	}
 }
 
