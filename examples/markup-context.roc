@@ -58,8 +58,9 @@ checks = |_| {
 }
 # end::context[]
 
-expect checks({}).is_ok()
-main! = |_| {
-	checks({}) ?? crash "constructor context check failed"
+## Check descendants against inherited placement rules.
+expect checks({})? == {}
+main! = |_args| {
+	checks({})?
 	Stdout.line!("HTML, SVG and MathML constructor contexts checked")
 }

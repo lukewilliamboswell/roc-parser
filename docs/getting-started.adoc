@@ -11,39 +11,22 @@ endif::[]
 :idprefix: _
 :idseparator: _
 
-In this chapter you add roc-parser to a Roc app and use it to read three lines
-of CSV into typed records. At the end the app prints one line per record. You
-need a terminal, an internet connection, and a little Roc: how to write a
-function, a record, and a `match`.
+Read three CSV rows into typed records and print one line per planet. You'll
+need a terminal and an internet connection for the first build.
 
 == Before you start
 
-You need:
-
-* The Roc compiler, as a recent _nightly_ build. Roc is still changing, so
-  each roc-parser release is tested with one specific nightly, which its
-  release notes name. Download that build from the
-  https://github.com/roc-lang/nightlies/releases[Roc nightlies page] and put
-  the `roc` executable on your `PATH`.
-* A platform for your app. The examples in this manual use
-  https://github.com/roc-lang/basic-cli[basic-cli] 0.28.1, which provides
-  `main!` and printing to the terminal. roc-parser itself is pure Roc and
-  works with any platform.
-
-Check the compiler:
+Install the Roc compiler named in the
+{repo}/releases/latest[latest roc-parser release]. Put its executable on
+your `PATH` and check the version your shell finds.
 
 [source,sh]
 ----
 roc version
 ----
 
-It prints the name of the nightly build, which should match the one in the
-release notes:
-
-[source,text]
-----
-Roc compiler version nightly-<date>-<commit>
-----
+This example uses https://github.com/roc-lang/basic-cli[basic-cli] 0.28.1
+for terminal output. The parser works with any platform.
 
 == Add the package
 
@@ -68,14 +51,9 @@ app [main!] {
 }
 ----
 
-The examples in this manual are tested against the package source in the
-repository, so their headers say `parser: "../../package/main.roc"` instead.
-Everything else in them is the same.
-
-For complete programs to start from, download
-`roc-parser-examples-<version>.zip` from the same release. Its apps are already
-pinned to that release; unzip it and follow the `README.md` inside, which runs
-them with `roc <name>.roc` from its `examples/` directory.
+To run the programs from a checkout, keep the local package path in
+`docs/examples/`. For examples pinned to a release, download its
+`roc-parser-examples-<version>.zip` and follow the enclosed README.
 
 == Read CSV into records
 
@@ -130,15 +108,12 @@ Nothing is printed until every row has been read successfully.
 To see the error path, change `Mars,2` to `Mars,two` and run the program
 again. It reports line 4 and an `ExpectedValue` problem containing the expected
 `U64` type and a bounded excerpt of the original cell bytes. Rename the `moons`
-column and it prints `no moons column`. <<errors>> shows how to report every
-kind of failure, and <<csv>> shows optional columns, empty cells and
+column and it prints `no moons column`. xref:errors.adoc#errors[Report parse errors] shows how to report every
+kind of failure, and xref:csv.adoc#csv[CSV] shows optional columns, empty cells and
 hand-built row parsers that match columns by position.
 
 == Next steps
 
-* <<combinator-primer>> teaches the building blocks by writing a parser for a
-  small settings format.
-* The format chapters show how to read CSV, YAML, XML, JSON, Markdown and
-  HTTP, and how to write JSON back out.
-* <<custom-format>> shows how to build and test a parser for a format of your
-  own.
+* Use xref:overview.adoc#overview[What roc-parser is] to find your format and its limits.
+* Build a parser for a settings file in xref:combinator-primer.adoc#combinator-primer[Your first parser].
+* Check a fixed CSV file during compilation with xref:compile-time-parsing.adoc#compile-time-parsing[Parse and validate during compilation].

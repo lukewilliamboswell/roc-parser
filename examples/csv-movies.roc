@@ -16,7 +16,7 @@ MovieInfo : { title : Str, release_year : U64, actors : List(Str) }
 
 main! : List(OsStr) => Try({}, _)
 main! = |args| {
-	csv_input = args.get(1).map_ok(OsStr.display) ?? input
+	csv_input = args.first().map_ok(OsStr.display) ?? input
 
 	match CSV.rows_parser({ row: movie_info_parser }).parse_str(csv_input) {
 		Ok(movies) => {
@@ -41,38 +41,20 @@ main! = |args| {
 
 movie_info_parser : Parser(CSV.Record, MovieInfo, _)
 movie_info_parser =
-	CSV.record(
-		|title| |release_year| |actors| {
-			{ title, release_year, actors }
-		},
-	)
+	CSV.record(|title| |release_year| |actors| { title, release_year, actors })
 		.keep(CSV.field(CSV.string({})))
 		.keep(CSV.field(CSV.u64({})))
-		.keep(CSV.field(actors_parser))
-
-actors_parser : Parser(Parser.Utf8.Bytes, List(Str), _)
-actors_parser = CSV.string({}).map(
-	|val| {
-		val.split_on(",")
-	},
-)
+		.keep(CSV.field(CSV.string({}).map(|cell| cell.split_on(","))))
 
 movie_info_explanation : MovieInfo -> Str
 movie_info_explanation = |{ title, release_year, actors }| {
-	enumerated_actors = enumerate(actors)
-	release_year_str = release_year.to_str()
-
-	"The movie '${title}' was released in ${release_year_str} and stars ${enumerated_actors}"
-}
-
-enumerate : List(Str) -> Str
-enumerate = |elements| {
-	match elements {
+	cast = match actors {
 		[] => ""
 		[actor] => actor
-		[.. as inits, last] =>
-			[last]
-				.prepend(inits |> Str.join_with(", "))
-				|> Str.join_with(" and ")
+		[.. as others, last] => "${Str.join_with(others, ", ")} and ${last}"
 	}
+	"The movie '${title}' was released in ${release_year.to_str()} and stars ${cast}"
 }
+
+## A malformed year fails the row parser.
+expect CSV.rows_parser({ row: movie_info_parser }).parse_str("Example,unknown,Ada").is_err()

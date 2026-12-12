@@ -48,8 +48,9 @@ checks = |_| {
 }
 # end::construction[]
 
-expect checks({}).is_ok()
-main! = |_| {
-	checks({}) ?? crash "DOM construction check failed"
+## Detect paragraph closure, table repair and attribute-dependent cases.
+expect checks({})? == {}
+main! = |_args| {
+	checks({})?
 	Stdout.line!("Explicit DOM names and bounded HTML repairs checked")
 }

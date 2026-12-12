@@ -62,12 +62,25 @@ main! = |_args| {
 	Ok({})
 }
 
+## Preserve SVG capitalisation in suggestions.
 expect suggestion == "linearGradient"
+
+## Only pending line feeds need protection.
 expect pre_text == "\n\nvalue" and textarea_text == "\n\nvalue" and comment_text == "\nvalue"
-expect text_content("<pre>${pre_text}</pre>") == Ok(desired)
-expect text_content("<textarea>${textarea_text}</textarea>") == Ok(desired)
-expect text_content("<pre><!-- marker -->${comment_text}</pre>") == Ok(desired)
-expect text_content("<textarea><!-- marker -->\nvalue</textarea>") == Ok("<!-- marker -->\nvalue")
+
+## Preserve the leading line feed in preformatted text.
+expect text_content("<pre>${pre_text}</pre>")? == desired
+
+## Preserve the leading line feed in a textarea.
+expect text_content("<textarea>${textarea_text}</textarea>")? == desired
+
+## A preceding comment consumes the initial newline state.
+expect text_content("<pre><!-- marker -->${comment_text}</pre>")? == desired
+
+## A textarea treats comment syntax as text.
+expect text_content("<textarea><!-- marker -->\nvalue</textarea>")? == "<!-- marker -->\nvalue"
+
+## Fragment context alone preserves the first line feed.
 expect {
 	Html.parse_fragment("\nvalue", { context_element: "textarea" }).map_ok(|fragment| fragment.parsed.tree.nodes.any(|node| node.kind == Text("\nvalue"))) == Ok(True)
 }

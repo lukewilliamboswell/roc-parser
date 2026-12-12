@@ -22,14 +22,14 @@ import Streaming
 ## ```
 ##
 ## Message framing (RFC 9112 section 6.3):
-## - `Transfer-Encoding: chunked` bodies are decoded; chunk extensions and
-##   trailer fields are validated and discarded.
+## - A 1xx, 204 or 304 response has no body. Use [HTTP.Response.decoder]
+##   with the corresponding request methods for HEAD and CONNECT responses.
+##   Complete-input parsers lack the method context needed for those cases.
+## - `Transfer-Encoding: chunked` decodes the body. Complete-input parsers
+##   check and discard trailers. Incremental readers emit trailer events.
 ## - `Content-Length` bodies are exactly that many bytes.
-## - A request with neither has no body. A response with neither runs to the
-##   end of the input (the connection close). Responses with a 1xx, 204 or 304
-##   status never have a body. Responses to HEAD and 2xx responses to CONNECT
-##   also have no body, but this parser cannot see the request: parse those
-##   heads with a status that implies no body or strip the framing fields.
+## - A request with neither field has no body. A response that permits a
+##   body and has neither field runs to the end of the input.
 ##
 ## Messages whose framing is ambiguous are rejected rather than guessed at,
 ## because a parser that disagrees with a proxy about where a message ends is
@@ -50,10 +50,6 @@ HTTP :: [].{
 
 	## A complete source message and its quotation validation options.
 	ValidationProps := { source : Str, name : Str ?? "<literal>", lints : Lints ?? {} }
-
-	## Parse exactly one request, then check enabled lint rules.
-
-	## Parse exactly one response, then check enabled lint rules.
 
 	## Complete-message parser configuration.
 	ParseProps := {}

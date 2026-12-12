@@ -11,8 +11,8 @@ endif::[]
 :idprefix: _
 :idseparator: _
 
-In this tutorial you write a parser for a small settings format, one line per
-setting:
+Turn these settings into a list of typed records. Start with a single key,
+then add the value and repeat the parser for each line.
 
 [source,text]
 ----
@@ -21,11 +21,7 @@ port=8080
 debug=true
 ----
 
-By the end you have a parser that turns that text into a list of typed
-records, and you know how to read its errors. Along the way you meet the
-combinators that every parser in this package is built from.
-
-You need the setup from <<getting-started>>. Each step is a complete program
+You need the setup from xref:getting-started.adoc#getting-started[Getting started]. Each step is a complete program
 in the repository's `docs/examples` directory; the step's heading names the
 file. Run a step with `roc <file>` and its tests with `roc test <file>`.
 
@@ -173,13 +169,13 @@ Each line of output shows one outcome:
   byte 17.
 . The trailing line break is a separator with no entry after it, so the
   parse fails at the end of the input, where a key was expected. Real files
-  often end with a line break; <<custom-format>> shows one way to accept it.
+  often end with a line break; xref:custom-format.adoc#custom-format[Parse a format of your own] shows one way to accept it.
 . Parsing a single bad entry directly gives the same failure, at byte 5.
 
 The second line is worth remembering. A repetition such as `sep_by` or `many`
 stops at the first element it cannot read, but that element's failure is
 kept, so a mistake in the middle of a file is reported where it is.
-<<errors>> explains how to get better messages.
+xref:errors.adoc#errors[Report parse errors] explains how to get better messages.
 
 == What you have learned
 
@@ -191,5 +187,5 @@ kept, so a mistake in the middle of a file is reported where it is.
 * A parse ends in `Ok` or a `ParseError` with a problem tag, a location and a logical path.
   Text runners retain byte offset, line and column together.
 
-<<combinators>> covers the remaining combinators and the rules for
+xref:combinators.adoc#combinators[Combinators by task] covers the remaining combinators and the rules for
 alternatives and repetition in more depth.

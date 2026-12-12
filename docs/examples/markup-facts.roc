@@ -70,5 +70,8 @@ main! = |_args| {
 	Ok({})
 }
 
+## Reject a MathML event handler nested in SVG.
 expect NoHandlers.check(ordinary_svg.parsed).is_err()
+
+## Reject a MathML event handler.
 expect NoHandlers.check(ordinary_math.parsed).is_err()

@@ -11,7 +11,7 @@ available through raw parsing and rejected by typed decoding.
 
 Use `QIF.decoder(props).read_iter(chunks)` for raw events and
 `QIF.transaction_decoder(props)` for typed transactions. `decoder.read_stream(chunks)`
-accepts an effectful source of fallible byte chunks. The package remains platform-independent. The complete program in
+accepts an effectful source of fallible byte chunks. The example in
 `examples/qif-stream.roc` connects basic-cli stdin chunks to the incremental
 parser and writer; it never collects the document.
 
@@ -54,7 +54,7 @@ parsing. A zero chunk size is an error. Default output uses CRLF and UTF-8;
 `line_ending` also accepts `Lf` or `Cr`, and `encoding` accepts `Windows1252`.
 Unsupported Windows-1252 characters fail without replacement.
 
-`doc.encode(props)` collect the same canonical output. Field order,
+`doc.encode(props)` collects the same canonical output. Field order,
 unknown fields and repeated values survive semantic round trips; source locations
 and original line endings need not. A leading UTF-8 BOM is accepted and omitted from canonical output. Every record requires a terminating `^`,
 including the last. NUL and embedded record/header line breaks are rejected.
@@ -74,7 +74,7 @@ pinned Quiffen conformance and cross-writer checks with
 reproducers in `.roc-parser-tmp/qif-review`. Intentional differences include
 strict terminators, empty documents, and preserving numeric reference strings.
 
-The conformance review uses the shared <<correctness-oracle-cache,correctness oracle cache>>.
+The conformance review uses the shared xref:streaming.adoc#correctness-oracle-cache[correctness oracle cache].
 
 For complete numeric dates with four-digit years, the reference cache is
 independent of the clock. Partial and two-digit dates also include dateutil's

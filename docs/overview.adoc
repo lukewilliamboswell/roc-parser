@@ -11,66 +11,23 @@ endif::[]
 :idprefix: _
 :idseparator: _
 
-roc-parser turns text into typed https://www.roc-lang.org/[Roc] values. You
-give it a string, such as the contents of a CSV file, a YAML configuration, or
-an HTTP request, and it gives back either a Roc value you can use directly or
-an error that says what was wrong with the input.
-
-It is written in pure Roc, so it works with any platform, and it comes in two
-layers:
-
-* Ready-made parsers for common formats. You call one function and get a
-  document tree, or, for CSV and YAML, your own record type: the compiler
-  infers the type from your annotation and decodes straight into it.
-* The small building blocks those parsers are made from, called _parser
-  combinators_. You use them to read a format of your own, from a one-line
-  `key=value` setting to a complete file format.
-
-Web markup has ready-made parsers too: xref:markup.adoc#markup[`Html`, `Svg`
-and `MathML`] retain namespaces and original source, with checked literals
-and typed interpolation plans for downstream renderers.
-
-This manual is for Roc programmers. You do not need to know anything about
-parsing theory.
+Use a format module to read data into Roc values. For CSV and YAML,
+annotate the expected record type and let the compiler select a decoder.
+For documents whose shape varies, inspect a tree. If the input arrives in
+chunks, use a record or event decoder where the format supports it.
 
 == The problem it solves
 
-Most programs start by reading text that someone else wrote. Splitting a line
-on commas, or matching it with a regular expression, works until the input
-contains a quoted comma, a missing field, or a value of the wrong kind. Then
-the code either crashes, silently produces wrong data, or grows a pile of
-special cases.
-
-A parser describes the shape of valid input once, as a Roc value, and checks
-every input against it. With roc-parser:
-
-* The result is typed. A CSV row becomes `{ name : Str, moons : U64 }`, not a
-  list of strings you still have to convert.
-* Runtime parsing returns invalid input as an `Err` value. The ready-made parsers
-  follow their published specifications, including the awkward corners, and
-  report where the problem is.
-* <<compile-time-parsing,Checked quotations and imported constants>> turn invalid
-  source into compiler errors, with configurable checks and typed decoding.
-* A parser is built from smaller parsers, so each piece can be tested on its
-  own with `expect`.
-
-Compared with a regular expression, a combinator parser is longer to write
-for a one-off match, but it can describe nested structure (a regular
-expression cannot match balanced brackets), it produces a value rather than
-a list of captured substrings, and it reads as ordinary Roc code.
+A comma inside a quoted CSV field belongs to the field. `split_on(",")`
+would treat it as a separator. `CSV.decode_str` handles the quoting and
+checks each column against the type of its field. If the input contains
+`Mars,two` where the row type expects a `U64`, you get an error that
+identifies the offending cell. See xref:errors.adoc#errors[Report parse errors] for ways to display it.
 
 == What a first success looks like
 
-This program decodes a CSV file with a header row into typed records and
-prints them.
-<<getting-started>> walks through it.
-
-[source,roc]
-----
-include::examples/getting-started-csv.roc[tag=body,indent=0]
-----
-
-Output:
+xref:getting-started.adoc#getting-started[Getting started] reads the `name` and `moons` columns into
+`{ name : Str, moons : U64 }` and prints one line per record.
 
 [source,text]
 ----
@@ -79,101 +36,105 @@ include::examples/getting-started-csv.expected[]
 
 == Supported formats
 
-Each module follows a published specification. Where a module implements only
-part of one, its chapter says which part, and input outside that part is
-rejected with an error rather than misread.
+Follow a module's link for its accepted syntax, limits and examples.
 
 [cols="1,2,3",options="header"]
 |===
-|Module |Reads |Specification
+|Module |Reads |Scope
 
-|`CSV`
+|xref:csv.adoc#csv[CSV]
 |Comma-separated rows decoded into your own record type
 |https://www.rfc-editor.org/rfc/rfc4180[RFC 4180], with the usual relaxations
 (any line ending, rows of different lengths)
 
-|`Yaml`
+|xref:qif.adoc#qif[QIF]
+|Quicken sections, raw fields and transactions
+|Typed bank, cash and credit-card transactions
+
+|xref:ofx.adoc#ofx[OFX]
+|Bank and credit-card statements
+|OFX 1.x SGML and 2.x XML statement responses
+
+|xref:yaml.adoc#yaml[Yaml]
 |Configuration files and Markdown frontmatter, as a tree or your own record type
 |A documented subset of https://yaml.org/spec/1.2.2/[YAML 1.2]: one document,
 no anchors, aliases or tags
 
-|`Xml`
+|xref:xml.adoc#xml[Xml]
 |An XML document as a tree, or an event at a time with limits for untrusted input
 |https://www.w3.org/TR/xml/[XML 1.0 (Fifth Edition)] well-formedness, without
 document type declarations
 
-|`Xml.Namespaced`
+|xref:xml.adoc#xml-namespaces[Xml.Namespaced]
 |XML with namespaces resolved, read as a tree or an event at a time, and written back
 |https://www.w3.org/TR/xml-names/[Namespaces in XML 1.0 (Third Edition)]
 
-|`JsonValue`
-|A JSON document of any shape as a lossless tree, and JSON written back out
+|xref:markup.adoc#markup[Html, Svg and MathML]
+|Document and fragment trees with source spans and resolved names
+|HTML or XML syntax, vocabulary checks and typed templates
+
+|xref:json.adoc#json[JsonValue]
+|JSON trees with member order and number spelling preserved
 |https://www.rfc-editor.org/rfc/rfc8259[RFC 8259], with opt-in relaxations
 (comments, trailing commas, a byte order mark, `NaN` and `Infinity`) and
 opt-in checks (size limits, the top-level shape, I-JSON numbers)
 
-|`Markdown`
+|xref:markdown.adoc#markdown[Markdown]
 |A Markdown document as a syntax tree
 |https://spec.commonmark.org/0.31.2/[CommonMark 0.31.2] with
-https://github.github.com/gfm/[GitHub Flavored Markdown] tables, task lists
-and strikethrough
+https://github.github.com/gfm/[GitHub Flavored Markdown] tables, task lists,
+strikethrough and extended autolinks
 
-|`HTTP`
+|xref:asciidoc.adoc#asciidoc[AsciiDoc]
+|Document blocks, inline markup and include sources supplied by the caller
+|AsciiDoc preprocessing, parsing and embedded HTML rendering
+
+|xref:roc-syntax.adoc#roc-syntax[RocSyntax]
+|Tokens, indexed syntax trees and diagnostics
+|Roc source, including partial documents
+
+|xref:http.adoc#http[HTTP]
 |One HTTP/1.x request or response
 |https://www.rfc-editor.org/rfc/rfc9112[RFC 9112] message syntax and
 https://www.rfc-editor.org/rfc/rfc9110[RFC 9110] field syntax
 
-|`Parser`
+|xref:combinators.adoc#combinators[Parser]
 |Anything you describe with combinators
 |Not applicable
 |===
 
-The format chapters describe each module's exact behaviour. The
-{api}[API reference] lists every public function.
+The {api}[API reference] lists the public types and functions.
 
 == How the pieces fit together
 
-A combinator is a function that takes parsers and returns a new parser. The
-`Parser.Utf8` namespace provides parsers for the smallest pieces of text, such as one
-byte, a digit, or an exact word. The `Parser` module combines them: one after
-another, one of several alternatives, repeated, or with the result
-transformed. Each format module also exposes its parser as a `Parser` value,
-so your own parsers and the library's can be mixed.
+Build a grammar with `Parser.Utf8` primitives for bytes, digits and strings.
+Combinators such as `keep`, `skip` and `one_of` combine these parsers into
+larger ones. You can also embed an existing parser, such as
+`HTTP.Request.parser({})`, in a larger message.
 
-.Small parsers combine into larger ones
+.Small parsers combine into a grammar
 [mermaid]
 ....
 flowchart LR
-    Pieces["Parser.Utf8 parsers:<br/>codeunit, digits, string"] --> Combine["Parser combinators:<br/>keep, skip, one_of, many, map"]
-    Combine --> Yours["Your parser<br/>for your format"]
-    Combine --> Formats["Format parsers:<br/>CSV, HTTP, Markdown"]
-    Yours --> Value["Typed Roc value<br/>or an error"]
-    Formats --> Value
+    Pieces["Parser.Utf8<br/>codeunit, digits, string"] --> Combine["Parser combinators<br/>keep, skip, one_of"]
+    Formats["Format parser<br/>HTTP request"] --> Combine
+    Combine --> Yours["Your parser"]
+    Yours --> Value["Typed Roc value<br/>or a parse error"]
 ....
 
-<<combinator-primer>> teaches the combinators by building a small parser one
-step at a time.
+xref:combinator-primer.adoc#combinator-primer[Your first parser] builds a parser for a settings file step by step.
 
 == When to choose something else
 
-roc-parser provides typed parsing with clear errors. CSV, QIF and OFX also
-support incremental input and output; see <<streaming>>. Consider something
-else when:
-
-* You need full YAML, with anchors, aliases, tags or several documents in one
-  stream, or XML with document type declarations or schema validation. These modules reject such input on purpose.
-* You need incremental input for a format other than CSV, QIF or OFX. The
-  other format parsers require the complete input in memory.
-* You want to decode JSON straight into your own record type. Roc's builtin
-  `Json` does that; `JsonValue` is for JSON whose shape a record cannot
-  describe (see <<json>>).
-* You need TOML, JSON5, or another format this package does not include. You
-  can write it with the combinators, but a dedicated package may already
-  exist.
+* For YAML anchors, aliases or multiple documents, use a full YAML reader.
+  For XML with document type declarations or schema checks, choose an XML
+  processor that supports those features.
+* For JSON that maps directly into a record type, use Roc's builtin `Json`.
+  Choose `JsonValue` to keep member order and the spelling of numbers.
+* If the input won't fit in memory, check the available xref:streaming.adoc#streaming[chunk decoders].
+  Formats without a chunk decoder require complete input.
 
 == Stability
 
-roc-parser tracks recent nightly builds of the Roc compiler. Because Roc is
-still changing, the package's API may change between releases. Each release
-names the compiler build it was tested with, and the release notes describe
-any changes you need to make when upgrading.
+Use the compiler named in your release notes. See xref:compatibility.adoc#compatibility[Compatibility] before
+upgrading.

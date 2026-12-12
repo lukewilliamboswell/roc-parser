@@ -11,16 +11,10 @@ endif::[]
 :idprefix: _
 :idseparator: _
 
-This chapter shows how to read a YAML configuration file or the frontmatter
-at the top of a Markdown post into a Roc value, pull settings out of it, and
-report mistakes with a line and column. It is for Roc programmers who have
-added `parser` to their app's dependencies and know the YAML they want to
-read.
-
-The parser handles the YAML that configuration files and frontmatter use in
-practice, and rejects the rest with an error instead of guessing. If your
-files use anchors, tags or several documents in one file, read
-<<yaml-unsupported,what is rejected>> first.
+Use `Yaml.decode_str` for a configuration with known fields and
+`Yaml.parse_str` for a tree you can explore. Both accept one document.
+Check xref:yaml.adoc#yaml-unsupported[which features YAML rejects] if your input
+contains anchors, tags or several documents.
 
 The decoding examples come from
 link:{src}/docs/examples/yaml-guide.roc[`docs/examples/yaml-guide.roc`];
@@ -64,7 +58,7 @@ The rules that map YAML onto Roc types:
 * A sequence decodes into a `List`, or into a tuple when it has exactly as
   many items as the tuple.
 * A plain (unquoted) scalar is resolved for the type that reads it, with the
-  YAML 1.2 core schema (see <<yaml-scalars,how plain values are typed>>).
+  YAML 1.2 core schema (see xref:yaml.adoc#yaml-scalars[how plain values are typed]).
   A `Str` field takes any scalar except a null, so `version: 1.10` gives
   `"1.10"` rather than a float; a `U8` field takes `0x1F`; a `Bool` field
   takes `true` or `FALSE`, but not the string `"true"`.
@@ -473,11 +467,8 @@ link:{api}Yaml[Yaml API reference].
 [#yaml-performance]
 == Performance
 
-Parsing takes time linear in the size of the document, at about 51–55 MB/s on
-an Apple M2 from 4 KiB to 1 MiB: a 4 KiB configuration in under 0.1 ms and a
-1 MiB one in about 20 ms. That is about as fast as yaml-rust2 (Rust), 1.6
-times faster than serde_yaml, 2.6 times faster than Go's yaml.v3 and seven
-times faster than PyYAML with libyaml. Nesting is limited to 100 levels. Decoding
-into a record builds the same document first, then walks it once. See
-<<performance>> for the measurements and the comparison with other
-libraries.
+Tree parsing resolves plain scalars according to the YAML core schema.
+Typed decoding walks the parsed structure and interprets values according
+to the requested type. Measure the path your application uses. When testing
+flow collections, vary both size and depth up to the 100-level limit.
+See xref:performance.adoc#performance-complexity[bounds on untrusted input].

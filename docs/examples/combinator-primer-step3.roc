@@ -48,9 +48,16 @@ entry =
 		.keep(value)
 
 # tag::expects[]
-expect (value).parse_str("8080") == Ok(Number(8080))
-expect (value).parse_str("true") == Ok(Flag(Bool.True))
-expect (value).parse_str("\"hello world\"") == Ok(Text("hello world"))
+## Read a number.
+expect (value).parse_str("8080")? == Number(8080)
+
+## Recognise the true keyword.
+expect (value).parse_str("true")? == Flag(Bool.True)
+
+## Remove quotes around text.
+expect (value).parse_str("\"hello world\"")? == Text("hello world")
+
+## Reject an unknown keyword.
 expect (value).parse_str("maybe").is_err()
 # end::expects[]
 

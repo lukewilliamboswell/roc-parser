@@ -11,16 +11,12 @@ endif::[]
 :idprefix: _
 :idseparator: _
 
-This chapter is for readers who have finished <<combinator-primer>> and are
-writing a parser of their own. It groups `Parser` combinators and
-`Parser.Utf8` primitives by the job they do, and explains the three rules that most
-often surprise people: how alternatives backtrack, when repetition stops,
-and why parsers read bytes rather than characters. The {api}[API reference]
-has the exact signature of every function.
+Choose a parser by task, then check how it handles alternatives,
+repetition and byte boundaries. For a worked example, start with
+xref:combinator-primer.adoc#combinator-primer[Your first parser]. The {api}[API reference] lists the signatures.
 
-The examples come from
-{src}/docs/examples/combinators-behaviour.roc[combinators-behaviour.roc];
-every `expect` in them passes.
+Run the examples in
+{src}/docs/examples/combinators-behaviour.roc[combinators-behaviour.roc].
 
 == Running a parser
 
@@ -231,7 +227,7 @@ include::examples/combinators-behaviour.roc[tag=many-backtracks,indent=0]
 The failure of the element that stopped the repetition is kept, though. So
 when you parse a whole input with `parser.parse_str`, a bad element in the
 middle of a list is reported by its own problem tag and offset.
-<<errors>> shows how to turn that into a useful message.
+xref:errors.adoc#errors[Report parse errors] shows how to turn that into a useful message.
 
 == Recursive structures
 

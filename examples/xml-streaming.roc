@@ -10,7 +10,7 @@ import parser.Parser
 
 ## Count Atom entries from stdin without collecting the input or a tree.
 ## Names are matched by namespace, regardless of the source's chosen prefix.
-main! = |_| {
+main! = |_args| {
 	# tag::count[]
 	var $entries = 0.U64
 	for! result in (Xml.Namespaced.decoder({ max_depth: 128 })).read_stream(Stdin.chunks()) {

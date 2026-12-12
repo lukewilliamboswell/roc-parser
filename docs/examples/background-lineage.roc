@@ -19,7 +19,8 @@ point =
 		.keep(Parser.Utf8.digits({}))
 		.skip(Parser.Utf8.codeunit(')'))
 
-expect (point).parse_str("(3,4)") == Ok({ x: 3, y: 4 })
+## Parse both coordinates of a point.
+expect (point).parse_str("(3,4)")? == { x: 3, y: 4 }
 # end::applicative[]
 
 # tag::monadic[]
@@ -44,7 +45,10 @@ length_prefix = Parser.Utf8.digits({}).skip(Parser.Utf8.codeunit(':'))
 counted : Parser(Parser.Utf8.Bytes, Str, _)
 counted = length_prefix.and_then(take).map(Str.from_utf8_lossy)
 
-expect (counted).parse_str("3:abc") == Ok("abc")
+## A length prefix controls how many bytes to read.
+expect (counted).parse_str("3:abc")? == "abc"
+
+## Reject a short payload.
 expect (counted).parse_str("3:ab").is_err()
 # end::monadic[]
 
@@ -59,8 +63,11 @@ sign =
 		Parser.const(Minus).skip(Parser.Utf8.string("-")),
 	])
 
-expect (sign).parse_str("++") == Ok(PlusPlus)
-expect (sign).parse_str("-") == Ok(Minus)
+## Choose the two-byte operator before its prefix.
+expect (sign).parse_str("++")? == PlusPlus
+
+## Fall through to the last operator.
+expect (sign).parse_str("-")? == Minus
 # end::ordered[]
 
 # tag::furthest[]
@@ -69,6 +76,7 @@ expect (sign).parse_str("-") == Ok(Minus)
 points : Parser(Parser.Utf8.Bytes, List(Point), _)
 points = Parser.many(point)
 
+## Report the bad digit in the second point.
 expect (points).parse_str("(1,2)(3,x)") == Err(ParseError(Parser.Diagnostic.{ problem: ExpectedDigit, location: Text({ offset: 8, line: 1, column: 9 }), path: [] }))
 # end::furthest[]
 

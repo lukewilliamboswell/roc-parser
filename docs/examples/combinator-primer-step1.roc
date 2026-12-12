@@ -17,7 +17,10 @@ key =
 # end::key[]
 
 # tag::expects[]
-expect (key).parse_str("name") == Ok("name")
+## Accept a lowercase key.
+expect (key).parse_str("name")? == "name"
+
+## Reject uppercase letters.
 expect (key).parse_str("Name").is_err()
 # end::expects[]
 

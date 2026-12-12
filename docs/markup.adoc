@@ -115,7 +115,9 @@ first excess value without exhausting an unbounded iterator.
 Compiler-provided assemblers capture the values directly. Neither operation
 parses the values as markup or reparses the fixed source.
 
-The example's consumer applies bindings to resolved tree positions:
+Index bindings once by their target. Each text node or attribute can then
+look up its replacement directly. The example preserves static text when
+there is no slot and treats a missing value in a checked plan as a bug.
 
 [source,roc]
 ----
@@ -234,7 +236,7 @@ Fuzz campaigns and markup benchmarks are local work, with no scheduled runs:
 
 [source,sh]
 ----
-scripts/fuzz.roc smoke html-raw svg-raw svg-path mathml-raw markup-source markup-structured markup-limits markup-segments
+blueprint run fuzz -- smoke html-raw svg-raw svg-path mathml-raw markup-source markup-structured markup-limits markup-segments
 python3 scripts/review_markup.py campaign --smoke
 python3 scripts/review_markup.py browser --engines chromium firefox webkit
 python3 scripts/bench_markup.py --allocations --check-scaling --compile-literals

@@ -54,7 +54,9 @@ can therefore retain a key or field identity even when source bytes are gone.
 |`value.encode(props)`
 |A typed format error describing why a programmatically constructed value cannot be written
 |`Markdown.parse_str`
-|None: every input is a Markdown document
+|None. Every string is a Markdown document
+|`RocSyntax.parse_str`, `RocSyntax.parse_bytes`
+|Check the returned status and diagnostics for recovery and resource limits
 |===
 
 Resource failures retain `max` and `observed`. `Exact(count)` is a complete
@@ -141,7 +143,7 @@ preserves an I/O failure unchanged; it never finalizes truncated input as EOF.
 A safely framed invalid record can produce `Rejected(nativeError)` when recovery
 is configured. Resource limits, broken framing and invalid encoding remain
 terminal. Adapter failures are structured `DecoderProtocol` or
-`RecoveryLimitExceeded` diagnostics. See <<streaming>>.
+`RecoveryLimitExceeded` diagnostics. See xref:streaming.adoc#streaming[streaming].
 
 Define domain failures with payloads, such as `InvalidTime({ hour, minute })`.
 A custom primitive returns

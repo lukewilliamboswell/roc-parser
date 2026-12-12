@@ -1,5 +1,8 @@
-The differential mutation lane checks correctness against the pinned current Zig
-parser, using persistent JSONL workers with a deadline for every request:
+# Compare mutated Roc source with the compiler
+
+Build the [reference worker](oracle/README.md) and the Roc probe as
+described in the [Roc syntax guide](../../docs/roc-syntax.adoc). Run both
+on the same seeded mutations. Each JSONL request has a deadline.
 
 ```sh
 python3 scripts/mutate_roc_syntax.py \

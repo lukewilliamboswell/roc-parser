@@ -10,7 +10,7 @@ import parser.Parser
 
 ## Read NDJSON from stdin and write one compact JSON array to stdout.
 ## Retain only one record; success requires the parser's Finished event.
-main! = |_| {
+main! = |_args| {
 	for! chunk in (JsonValue.record_encoder({ framing: Array, chunk_bytes: 65_536 })).write_stream((JsonValue.record_decoder({})).values_stream(Stdin.chunks())) {
 		Stdout.write_bytes!(chunk?)?
 	}
