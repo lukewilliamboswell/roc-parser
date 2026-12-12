@@ -50,7 +50,7 @@ METHODS = {
 def build_probe(roc: Path) -> Path:
     out = WORK / "probe"
     WORK.mkdir(parents=True, exist_ok=True)
-    subprocess.run([str(roc), "build", str(DATA / "probe.roc"), f"--output={out}"], check=True, cwd=ROOT,
+    subprocess.run([str(roc), "build", "--opt=dev", str(DATA / "probe.roc"), f"--output={out}"], check=True, cwd=ROOT,
                    stdout=subprocess.DEVNULL)
     return out
 

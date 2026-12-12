@@ -98,7 +98,7 @@ def main() -> int:
 
     if not args.no_build:
         args.binary.parent.mkdir(parents=True, exist_ok=True)
-        subprocess.run([str(ROC), "build", str(DATA / "probe.roc"), f"--output={args.binary}"], check=True, cwd=ROOT)
+        subprocess.run([str(ROC), "build", "--opt=dev", str(DATA / "probe.roc"), f"--output={args.binary}"], check=True, cwd=ROOT)
 
     cases: list[tuple[str, str]] = [(c["name"], c["input"]) for c in json.loads((DATA / "cases.json").read_text(encoding="utf-8"))]
     rng = random.Random(args.seed)

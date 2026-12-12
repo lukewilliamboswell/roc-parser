@@ -557,7 +557,7 @@ def probe(executable: Path, data: bytes, flags: list[str], timeout: float = PROB
 def build(roc: str, work: Path) -> Path:
     executable = work / "bin" / "probe"
     executable.parent.mkdir(parents=True, exist_ok=True)
-    command = [roc, "build", str(DATA / "probe.roc"), "--output=" + str(executable)]
+    command = [roc, "build", "--opt=dev", str(DATA / "probe.roc"), "--output=" + str(executable)]
     completed = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, check=False)
     log = work / "probe-build.log"
     log.write_text(completed.stdout + completed.stderr)
@@ -853,7 +853,7 @@ def corpus(args) -> int:
     output = args.work_dir / "corpus" / (args.target + ".json")
     write_json(output, {"target": args.target, "corpus": str(args.corpus), "counts": dict(counts), "mismatches": mismatches})
     print(json.dumps({"counts": dict(counts), "report": str(output)}, indent=2))
-    return int(bool(mismatches))
+    return int(not counts["pass"] or bool(mismatches))
 
 
 # Campaign -------------------------------------------------------------------

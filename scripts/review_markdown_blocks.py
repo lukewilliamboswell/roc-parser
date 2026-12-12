@@ -306,17 +306,15 @@ def classify(actual: list, expected: list) -> str:
     return "wrong_inline"
 
 
-def build(roc: str, output_dir: Path, fuzz: str | None = None) -> Path:
-    source = ROOT / "fuzz" / (fuzz + ".roc") if fuzz else DATA / "probe.roc"
-    executable = output_dir / "bin" / (fuzz or "probe")
+def build(roc: str, output_dir: Path) -> Path:
+    source = DATA / "probe.roc"
+    executable = output_dir / "bin" / "probe"
     executable.parent.mkdir(parents=True, exist_ok=True)
-    command = [roc, "build", str(source), "--output=" + str(executable)]
-    if fuzz:
-        command.insert(2, "--fuzz")
+    command = [roc, "build", "--opt=dev", str(source), "--output=" + str(executable)]
     completed = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, check=False)
-    (output_dir / ((fuzz or "probe") + "-build.log")).write_text(completed.stdout + completed.stderr)
+    (output_dir / "probe-build.log").write_text(completed.stdout + completed.stderr)
     if completed.returncode:
-        raise RuntimeError("build failed; see " + str(output_dir / ((fuzz or "probe") + "-build.log")))
+        raise RuntimeError("build failed; see " + str(output_dir / "probe-build.log"))
     return executable
 
 
@@ -538,7 +536,9 @@ def crosscheck(args) -> int:
             where = first_difference(expected, result.get("value"))
             examples.append({"file": path.name, "kind": kind, "markdown": case["markdown"], "difference": {"path": where[0], "generator": where[1], "oracle": where[2]} if where else None})
     print(json.dumps({"counts": dict(counts), "examples": examples}, ensure_ascii=False, indent=1))
-    return int(any(not kind.startswith(("pass", "rejected", "oracle_")) for kind in counts))
+    compared = sum(count for kind, count in counts.items() if kind != "rejected")
+    return int(not compared or counts["oracle_failure"] > 0
+               or any(not kind.startswith(("pass", "rejected", "oracle_")) for kind in counts))
 
 
 def differential(args, executable: Path) -> int:

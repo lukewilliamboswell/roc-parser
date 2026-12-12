@@ -104,8 +104,7 @@ def build(roc: str, output_dir: Path, fuzz: str | None = None) -> Path:
     executable = output_dir / "bin" / ("Xml" if fuzz else "probe")
     executable.parent.mkdir(parents=True, exist_ok=True)
     command = [roc, "build", str(source), "--output=" + str(executable)]
-    if fuzz:
-        command.insert(2, "--fuzz")
+    command.insert(2, "--fuzz" if fuzz else "--opt=dev")
     completed = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, check=False)
     log = output_dir / ((fuzz or "probe") + "-build.log")
     log.write_text(completed.stdout + completed.stderr)
@@ -292,7 +291,7 @@ def corpus(args) -> int:
             mismatches.append(row)
     write_json(args.work_dir / "corpus.json", {"counts": dict(counts), "mismatches": mismatches})
     print(json.dumps({"counts": dict(counts), "report": str(args.work_dir / "corpus.json")}, indent=2))
-    return int(bool(mismatches))
+    return int(not counts["pass"] or bool(mismatches))
 
 
 def main() -> int:

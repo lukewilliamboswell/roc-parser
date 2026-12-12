@@ -348,7 +348,7 @@ def render_blocks(blocks: list) -> str:
 def build_probe(work: Path) -> Path:
     out = work / "bin" / "markdown-probe"
     out.parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run([ROC, "build", str(DATA / "probe.roc"), f"--output={out}"], check=True, cwd=ROOT)
+    subprocess.run([ROC, "build", "--opt=dev", str(DATA / "probe.roc"), f"--output={out}"], check=True, cwd=ROOT)
     return out
 
 
