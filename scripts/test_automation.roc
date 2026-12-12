@@ -33,8 +33,16 @@ check! = || {
 	}
 	_ = Process.run!(["roc-stable", "fmt", "--check", "scripts/fuzz.roc", "scripts/scaling.roc", "scripts/check_literals.roc", "scripts/generate.roc", "scripts/test_automation.roc", "scripts/src"], ".", [], 60_000)?
 	_ = Process.run!(["roc", "fmt", "--check", "fuzz", "bench/workloads"], ".", [], 60_000)?
-	for application in ["bench/roc/alloc.roc", "bench/roc/roc-syntax-alloc.roc"].concat(FuzzPlan.measurement_only.map(|name| "fuzz/${name}.roc")) {
+	# Compile the Roc side of local comparison tools without installing their oracles.
+	policy : { nightly_compiler_apps : List(Str) }
+	policy = Json.parse(Path.read_utf8!("scripts/automation-policy.json")?) ?? return Err(InvalidAutomationPolicy)
+	for application in policy.nightly_compiler_apps.concat(FuzzPlan.measurement_only.map(|name| "fuzz/${name}.roc")) {
 		_ = Process.run!(["roc", "check", application], ".", [], 60_000)?
+	}
+	for path in Path.list!("bench/roc")?.keep_if(|item| Path.display(item).ends_with(".roc")) {
+		if Path.read_utf8!(path)?.contains("app [") {
+			_ = Process.run!(["roc", "check", Path.display(path)], ".", [], 60_000)?
+		}
 	}
 	star_header = "star: platform \"https://github.com/lukewilliamboswell/roc-star/releases/download/0.10.0/HvZo5etN2kJru2755g1baLos2sRtLGWk4YAsX8k6Lokp.tar.zst\""
 	for name in ["bench/roc/alloc.roc", "bench/roc/roc-syntax-alloc.roc", "scripts/roc_syntax/repros/var-join.roc"] {

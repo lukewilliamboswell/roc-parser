@@ -105,7 +105,7 @@ main! = |_| {
 						if item.iterations > 100000 or item.warmup > 10000 or item.source.count_utf8_bytes() > 1048576 or !["parse", "render"].contains(item.mode) {
 							Stdout.line!("{\"error\":\"invalid_benchmark_request\"}")?
 						} else {
-							options = { includes: item.includes, attributes: item.attributes, max_depth: 16, expand_includes: item.expand }
+							options = AsciiDoc.Props.{ includes: item.includes, attributes: item.attributes, max_depth: 16, expand_includes: item.expand }
 							var $i = 0
 							var $checksum = 0.U64
 							while $i < item.warmup {
@@ -148,7 +148,7 @@ main! = |_| {
 	Ok({})
 }
 
-operation : Str, { includes : List({ path : Str, source : Str }), attributes : List(AsciiDoc.Attribute), max_depth : U64, expand_includes : Bool }, Str -> U64
+operation : Str, AsciiDoc.Props, Str -> U64
 operation = |source, options, mode| match AsciiDoc.parse_str(source, options) {
 	Ok(document) => if (mode == "render") document.render_html().count_utf8_bytes() + 1 else document.blocks.len() + document.title.count_utf8_bytes() + 1
 	Err(_) => 0
