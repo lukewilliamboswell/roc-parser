@@ -947,8 +947,8 @@ null_node = |line, column| Node.{ line, column, kind: Plain("") }
 parse_tree : Parser.Utf8.Bytes -> Try(Node, [InvalidYaml(Yaml.Error)])
 parse_tree = |input| {
 	bytes = check_printable(drop_byte_order_mark(input))?
-	raw_lines = split_lines(bytes, 1)
-	lines = prepare_lines(raw_lines)?
+	{ raw_lines, clean } = split_lines(bytes)
+	lines = prepare_lines(clean)?
 	start = { lines, at: 0, head: Err(NoHead) }
 
 	match peek(start) {
@@ -1787,7 +1787,7 @@ collect_block_lines = |raw_lines, start, min_indent, block_indent, header_line| 
 			}
 
 			Ok(line) => {
-				spaces = count_spaces(line.content, 0)
+				spaces = line.indent
 				after_spaces = line.content.drop_first(spaces)
 				white_only = trim_spaces(after_spaces).is_empty()
 
@@ -2377,9 +2377,7 @@ utf8_encode = |code| {
 }
 
 prepare_lines : List(Line) -> Try(List(Line), [InvalidYaml(Yaml.Error)])
-prepare_lines = |raw_lines| {
-	clean = clean_lines(raw_lines, [])?
-
+prepare_lines = |clean| {
 	without_start =
 		match clean {
 			[first, ..] if first.indent == 0 and first.content.first() == Ok('%') =>
@@ -2408,72 +2406,72 @@ prepare_lines = |raw_lines| {
 		_ => {}
 	}
 
-	remove_document_end(without_start, [])
+	remove_document_end(without_start)
 }
 
-clean_lines : List(Line), List(Line) -> Try(List(Line), [InvalidYaml(Yaml.Error)])
-clean_lines = |lines, out| {
-	match lines {
-		[] => Ok(out)
-
-		[line, .. as rest] => {
-			indent = count_spaces(line.content, 0)
-			after_indent = line.content.drop_first(indent)
-			content = trim_end_spaces(strip_comment(after_indent))
-			tab = after_indent.first() == Ok('\t')
-
-			if content.is_empty() {
-				clean_lines(rest, out)
-			} else {
-				clean_lines(rest, out.append({ content, indent, number: line.number, terminated: line.terminated, tab }))
+remove_document_end : List(Line) -> Try(List(Line), [InvalidYaml(Yaml.Error)])
+remove_document_end = |lines| {
+	var $ended = False
+	for line in lines {
+		if $ended {
+			return fail(line.number, line.indent + 1, MultipleDocumentsUnsupported)
+		}
+		if line.indent == 0 {
+			if line.content == "---".to_utf8() {
+				return fail(line.number, 1, MultipleDocumentsUnsupported)
 			}
+			$ended = line.content == "...".to_utf8()
 		}
 	}
+	Ok(if ($ended) lines.drop_last(1) else lines)
 }
 
-remove_document_end : List(Line), List(Line) -> Try(List(Line), [InvalidYaml(Yaml.Error)])
-remove_document_end = |lines, out| {
-	match lines {
-		[] => Ok(out)
+# A CRLF pair terminates one line. A final break does not start another.
+line_bounds : Parser.Utf8.Bytes, U64 -> { end : U64, next : U64 }
+line_bounds = |input, start| {
+	end = Parser.Utf8.find_line_end(input, start)
+	next = if (input.get(end) == Ok('\r') and input.get(end + 1) == Ok('\n')) end + 2 else end + 1
+	{ end, next }
+}
 
-		[line, .. as rest] if line.indent == 0 and line.content == "...".to_utf8() => {
-			match rest {
-				[] => Ok(out)
-				[next, ..] => fail(next.number, next.indent + 1, MultipleDocumentsUnsupported)
-			}
+## Retain physical lines for block scalar content. Only reserve structural
+## slots for lines with content after skipping whitespace and comments.
+split_lines : Parser.Utf8.Bytes -> { raw_lines : List(Line), clean : List(Line) }
+split_lines = |input| {
+	var $count = 0
+	var $structural = 0
+	var $at = 0
+	while $at < input.len() {
+		{ end, next } = line_bounds(input, $at)
+		$count = $count + 1
+		while $at < end and is_space_or_tab(input.get($at) ?? 0) {
+			$at = $at + 1
 		}
-
-		[line, ..] if line.indent == 0 and line.content == "---".to_utf8() =>
-			fail(line.number, 1, MultipleDocumentsUnsupported)
-
-		[line, .. as rest] => remove_document_end(rest, out.append(line))
+		if $at < end and input.get($at) != Ok('#') {
+			$structural = $structural + 1
+		}
+		$at = next
 	}
-}
 
-## The lines of `input`, each a slice of it rather than a copy.
-split_lines : Parser.Utf8.Bytes, U64 -> List(Line)
-split_lines = |input, first_number| {
-	var $lines = []
-	var $number = first_number
+	var $raw = List.with_capacity($count)
+	var $clean = List.with_capacity($structural)
 	var $start = 0
-	var $index = 0
-	while $index < input.len() {
-		byte = input.get($index) ?? 0
-		if byte == '\n' or byte == '\r' {
-			$lines = $lines.append({ content: input.sublist({ start: $start, len: $index - $start }), indent: 0, number: $number, terminated: True, tab: False })
-			$number = $number + 1
-			$index = if (byte == '\r' and input.get($index + 1) == Ok('\n')) $index + 2 else $index + 1
-			$start = $index
-		} else {
-			$index = Parser.Utf8.find_line_end(input, $index + 1)
+	while $start < input.len() {
+		{ end, next } = line_bounds(input, $start)
+		bytes = input.sublist({ start: $start, len: end - $start })
+		number = $raw.len() + 1
+		terminated = end < input.len()
+		indent = count_spaces(bytes, 0)
+		after_indent = bytes.drop_first(indent)
+		tab = after_indent.first() == Ok('\t')
+		$raw = $raw.append({ content: bytes, indent, number, terminated, tab })
+		content = trim_end_spaces(strip_comment(after_indent))
+		if !content.is_empty() {
+			$clean = $clean.append({ content, indent, number, terminated, tab })
 		}
+		$start = next
 	}
-	# A line break ends a line; it does not start an empty final one.
-	if $start == input.len() and !$lines.is_empty() {
-		$lines
-	} else {
-		$lines.append({ content: input.sublist({ start: $start, len: input.len() - $start }), indent: 0, number: $number, terminated: False, tab: False })
-	}
+	{ raw_lines: $raw, clean: $clean }
 }
 
 ## `bytes` up to the comment that ends it, if any, as a slice of `bytes`.
@@ -2932,6 +2930,18 @@ expect {
 expect {
 	actual = Yaml.parse_str("---\ntitle: Post\n...", {})?
 	actual == Mapping([{ key: "title", value: Text("Post") }])
+}
+
+# Blank and comment-only lines are skipped for structure but still count for
+# diagnostics, including after an explicit document end.
+expect {
+	["\r", "\n", "\r\n"].all(
+		|br| {
+			source = Str.join_with(["---", "a: |-", "  # content", "  last", "...", "", "  # ignored", ""], br)
+			location = Text({ line: 8, column: 3, offset: source.count_utf8_bytes() + 2 })
+			Yaml.parse_str(source, {}) == Ok(Mapping([{ key: "a", value: Text("# content\nlast") }])) and Yaml.parse_str("${source}  b: c", {}) == Err(InvalidYaml({ location, path: [], problem: MultipleDocumentsUnsupported }))
+		},
+	)
 }
 
 # Duplicate mapping keys fail.

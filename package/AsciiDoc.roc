@@ -1331,7 +1331,7 @@ identify_blocks_cached : List(AsciiDoc.Block), IdentityState, AsciiDocAttributes
 identify_blocks_cached = |blocks, state, cache, standard| {
 	var $attribute_cache = cache
 	var $state = state
-	var $blocks = []
+	var $blocks = List.with_capacity(blocks.len())
 	for block in blocks {
 		node = render_node_with_attributes(block, standard)
 		indexed = AsciiDocAttributes.indexed_attributes(node.attrs, $attribute_cache)
@@ -1420,7 +1420,7 @@ prepare_blocks = |blocks, state| prepare_blocks_with_standard(blocks, state, sta
 prepare_blocks_with_standard : List(PreparedBlock), AsciiDocInline.State, AsciiDoc.Attributes -> { blocks : List(PreparedBlock), state : AsciiDocInline.State }
 prepare_blocks_with_standard = |blocks, state, standard| {
 	var $state = state
-	var $blocks = []
+	var $blocks = List.with_capacity(blocks.len())
 	for Prepared(p) in blocks {
 		node = p.node
 		view = p.view
@@ -1827,7 +1827,7 @@ adjusted_heading_cached = |text, attrs, view| {
 normalize_headings : List(Line) -> List(Line)
 normalize_headings = |lines| {
 	var $rest = lines
-	var $result = []
+	var $result = List.with_capacity(lines.len())
 	var $opaque = ""
 	var $boundary = True
 	var $seen = False
@@ -2111,7 +2111,7 @@ implicit_list_style = |text| {
 # Exclude those contents from structural resource accounting.
 structural_lines : List(AsciiDocPreprocess.ScopedLine) -> List(AsciiDocPreprocess.ScopedLine)
 structural_lines = |lines| {
-	var $result = []
+	var $result = List.with_capacity(lines.len())
 	var $style = ""
 	var $paragraph = False
 	var $opaque = ""

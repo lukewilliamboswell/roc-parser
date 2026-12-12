@@ -123,8 +123,9 @@ split_lines : Str, IncludeFile -> List(SourceLine)
 split_lines = |source, file| {
 	var $number = 0
 	var $offset = 0
-	var $lines = []
-	for raw in source.split_on("\n") {
+	parts = source.split_on("\n")
+	var $lines = List.with_capacity(parts.len())
+	for raw in parts {
 		$number = $number + 1
 		bom = $number == 1 and raw.starts_with("﻿")
 		text = if (bom) drop(raw, 3) else raw
@@ -144,7 +145,10 @@ process_lines = |input_lines, path, attributes, options, stack, depth, file, con
 	var $snapshot_ready = False
 	var $snapshot_attrs = AsciiDocAttributes.flat([])
 
-	var $lines = []
+	# Conditionals can hide the entire body, and an include can fail before
+	# emitting a line. Grow on demand when either directive may be present.
+	may_skip_lines = directives and input_lines.any(|line| line.text.starts_with("if") or line.text.starts_with("include::"))
+	var $lines = if (may_skip_lines) [] else List.with_capacity(input_lines.len())
 	var $unexpanded_includes = []
 	var $conditions = []
 	var $continuation = ""
