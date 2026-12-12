@@ -317,7 +317,9 @@ advance = |state, bytes, ending| {
 		byte = bytes.get($at) ?? 0
 		if $s.header_done and $s.token_mode {
 			end = bounded_end($at, bytes.len(), $s.token.len(), $s.props.max_token_bytes)
-			scanned = scan_token($s.token, bytes, $at, end, $s.quote)
+			prefix = $s.token
+			$s = { ..$s, token: [] }
+			scanned = scan_token(prefix, bytes, $at, end, $s.quote)
 			$s = move_span($s, bytes, $at, scanned.at)
 			$at = scanned.at
 			$s = { ..$s, token: scanned.token, quote: scanned.quote }
@@ -360,7 +362,7 @@ advance = |state, bytes, ending| {
 				} else {
 					$s = { ..$s, header: $s.header.append(byte) }
 					if $s.header.len() > $s.props.max_token_bytes {
-						return { state: { ..$s, terminal: True }, consumed: $at, outcome: Failed(located_problem($s, LimitExceeded({ resource: HeaderBytes, max: state.props.max_token_bytes, observed: AtLeast((state.props.max_token_bytes) + 1) }))) }
+						return { state: { ..$s, terminal: True }, consumed: $at, outcome: Failed(located_problem($s, LimitExceeded({ resource: HeaderBytes, max: $s.props.max_token_bytes, observed: AtLeast(($s.props.max_token_bytes) + 1) }))) }
 					}
 				}
 			} else {

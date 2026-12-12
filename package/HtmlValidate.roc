@@ -14,11 +14,23 @@ HtmlValidate :: [].{
 	validate = |parsed, props, holes| {
 		var $diagnostics = parsed.diagnostics
 		hole_positions = holes.fold(Dict.empty(), |dict, hole| dict.insert((hole.node, hole.attribute), True))
-		var $pending = parsed.tree.roots.map(|index| { index, parent: "", interactive: False, anchor: False, option_context: False, in_option: False, in_datalist: False, selected_context: False })
-		while !$pending.is_empty() {
-			item = $pending.last() ?? { index: 0, parent: "", interactive: False, anchor: False, option_context: False, in_option: False, in_datalist: False, selected_context: False }
-			$pending = $pending.drop_last(1)
-			node = parsed.tree.nodes.get(item.index) ?? return Err(InvalidMarkup(Diagnostic.{ problem: Unsupported(InvalidTreeIndex), location: LineColumn({ line: 1, column: 1 }), path: [] }))
+		# Visit the last child first, preserving diagnostic order. Keep a cursor
+		# per branching ancestor so a wide list never copies its pending siblings.
+		invalid_index = InvalidMarkup(Diagnostic.{ problem: Unsupported(InvalidTreeIndex), location: Unavailable(NotRetained), path: [] })
+		var $pending = []
+		var $children = parsed.tree.roots
+		var $context = empty_context
+		while !$children.is_empty() or !$pending.is_empty() {
+			if $children.is_empty() {
+				saved = $pending.last() ?? return Err(invalid_index)
+				$pending = $pending.drop_last(1)
+				$children = saved.children
+				$context = saved.context
+			}
+			index = $children.last() ?? return Err(invalid_index)
+			$children = $children.drop_last(1)
+			ancestry = $context
+			node = parsed.tree.nodes.get(index) ?? return Err(invalid_index)
 			match node.kind {
 				Element(name) if name.namespace == Uri(MarkupCore.html_namespace) => {
 					known_element = elements(name.local)
@@ -61,7 +73,7 @@ HtmlValidate :: [].{
 							}
 							$diagnostics = $diagnostics.append(Diagnostic.{ problem: UnknownAttribute({ element: name.local.release_excess_capacity(), attribute: attr.name.local.release_excess_capacity() }), location: LineColumn({ line: at.line, column: at.column }), path: [] })
 						}
-						if props.check_values and known and attr.name.namespace == NoNamespace and !hole_positions.contains((item.index, $at)) {
+						if props.check_values and known and attr.name.namespace == NoNamespace and !hole_positions.contains((index, $at)) {
 							expected = grammar(name.local, attr.name.local)
 							if !valid(attr.value, expected) {
 								return attr_fail(parsed, attr, InvalidValue({ attribute: attr.name.local, value: Diagnostic.excerpt(attr.value.to_utf8()), expected }))
@@ -69,16 +81,15 @@ HtmlValidate :: [].{
 						}
 						$at = $at + 1
 					}
-					ancestry = context_of(item)
 					attributes = if (ancestry.interactive or ancestry.in_option or name.local == "option") summarize_attributes(node.attributes) else empty_attributes
 					match context_problem(ancestry, name.local, attributes) {
 						Ok(_) => {}
 						Err(problem) => return fail(parsed, node, problem)
 					}
-					check_children_with_attributes(parsed, node, name.local, item.in_datalist, attributes)?
+					check_children_with_attributes(parsed, node, name.local, ancestry.in_datalist, attributes)?
 					# Standalone fragment roots have no authored parent.
-					if item.parent != "" and !parent_allowed(ancestry, name.local) {
-						return fail(parsed, node, InvalidChildren({ element: item.parent, expected: AllowedParent(name.local) }))
+					if ancestry.parent != "" and !parent_allowed(ancestry, name.local) {
+						return fail(parsed, node, InvalidChildren({ element: ancestry.parent, expected: AllowedParent(name.local) }))
 					}
 					if name.local == "img" and !has_attribute(node, "alt") and !(
 						match value(node, "role") {
@@ -91,16 +102,16 @@ HtmlValidate :: [].{
 					if name.local == "input" and HtmlTokenizer.lower(value(node, "type")) == "image" and (!has_attribute(node, "src") or !has_attribute(node, "alt")) {
 						return fail(parsed, node, InvalidChildren({ element: "input", expected: ImageInputAttributes }))
 					}
-					next_context = descend(ancestry, name)
-					for child in node.children {
-						$pending = $pending.append(context_frame(child, next_context))
-					}
 				}
-				Element(name) => {
-					next_context = descend(context_of(item), name)
-					for child in node.children {
-						$pending = $pending.append(context_frame(child, next_context))
+				_ => {}
+			}
+			match node.kind {
+				Element(name) if !node.children.is_empty() => {
+					if !$children.is_empty() {
+						$pending = $pending.append({ children: $children, context: ancestry })
 					}
+					$children = node.children
+					$context = descend(ancestry, name)
 				}
 				_ => {}
 			}
@@ -303,8 +314,6 @@ events = HtmlNameRules.events
 
 interactive_summary = |attribute_facts, name| ["button", "details", "embed", "iframe", "label", "select", "textarea"].contains(name) or (name == "input" and !attribute_facts.hidden_input) or (name == "a" and attribute_facts.href) or (["audio", "video"].contains(name) and attribute_facts.controls) or (name == "img" and attribute_facts.usemap)
 
-context_of = |item| { parent: item.parent, interactive: item.interactive, anchor: item.anchor, option_context: item.option_context, in_option: item.in_option, in_datalist: item.in_datalist, selected_context: item.selected_context }
-
 check_children : MarkupCore.Parsed, MarkupCore.Node, Str, Bool -> Try({}, [InvalidMarkup(MarkupCore.Error)])
 check_children = |parsed, node, name, in_datalist| check_children_with_attributes(parsed, node, name, in_datalist, if (name == "option") HtmlValidate.summarize_attributes(node.attributes) else HtmlValidate.empty_attributes)
 
@@ -379,6 +388,3 @@ expect {
 	invalid = { ..parent, children: [1, 2] }
 	check_children(parsed, parent, "p", False) == Ok({}) and check_children(parsed, invalid, "p", False) == Err(InvalidMarkup(Diagnostic.{ problem: Unsupported(InvalidChildIndex), location: LineColumn({ line: 1, column: 1 }), path: [] }))
 }
-
-context_frame : U64, HtmlValidate.ContextState -> _
-context_frame = |index, context| { index, parent: context.parent, interactive: context.interactive, anchor: context.anchor, option_context: context.option_context, in_option: context.in_option, in_datalist: context.in_datalist, selected_context: context.selected_context }

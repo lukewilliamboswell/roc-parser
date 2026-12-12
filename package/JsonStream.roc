@@ -190,7 +190,7 @@ ascii_run_end = |bytes, start, string| {
 advance : State(value), List(U8), Streaming.InputEnd -> Streaming.Step(State(value), value, JsonStream.Error)
 advance = |state, bytes, end| {
 	result = if (state.props.framing == Ndjson) ndjson_step(state, bytes, end) else array_step(state, bytes, end)
-	{ ..result, state: { ..result.state, offset: state.offset + result.consumed } }
+	{ ..result, state: { ..result.state, offset: result.state.offset + result.consumed } }
 }
 
 # Separate framing loops keep format selection outside the byte hot path.
@@ -226,7 +226,7 @@ ndjson_step = |initial, bytes, end| {
 				if !$state.record.all(whitespace) {
 					return record_result($state, $index)
 				}
-				$state = { ..$state, record: [], record_offset: initial.offset + $index, record_line: $state.line, record_column: $state.column }
+				$state = { ..$state, record: [], record_offset: $state.offset + $index, record_line: $state.line, record_column: $state.column }
 			} else {
 				if $state.record.len() >= $state.props.max_record_bytes {
 					return { state: $state, consumed: $index, outcome: Failed(problem($state, LimitExceeded({ resource: RecordBytes, max: $state.props.max_record_bytes, observed: AtLeast(($state.props.max_record_bytes) + 1) }))) }
@@ -250,11 +250,16 @@ ndjson_step = |initial, bytes, end| {
 
 # Copy each contiguous source span only when yielding or crossing a chunk.
 # Owning this small buffer prevents retained values from pinning source chunks.
-capture_record : State(value), List(U8), U64, U64 -> State(value)
-capture_record = |state, bytes, start, end| {
+capture_record : List(U8), List(U8), U64, U64 -> List(U8)
+capture_record = |prefix, bytes, start, end| {
 	len = end - start
-	record = if (state.record.is_empty() and len > 0) List.with_capacity(len) else state.record
-	{ ..state, record: record.append_sublist(bytes, { start, len }) }
+	if len == 0 {
+		prefix
+	} else if prefix.is_empty() {
+		List.with_capacity(len).append_sublist(bytes, { start, len })
+	} else {
+		prefix.append_sublist(bytes, { start, len })
+	}
 }
 
 # Outside strings these bytes affect framing or physical source positions.
@@ -279,22 +284,37 @@ ArrayScan : {
 	utf8_high : U8,
 }
 
-pack_array : State(value), ArrayScan, List(U8) -> State(value)
-pack_array = |base, scanner, record| { ..base, record, phase: scanner.phase, line: scanner.line, column: scanner.column, record_line: scanner.record_line, record_column: scanner.record_column, record_offset: scanner.record_offset, previous_cr: scanner.previous_cr, string: scanner.string, escape: scanner.escape, stack: scanner.stack, comment: scanner.comment, bom: scanner.bom, utf8_remaining: scanner.utf8_remaining, utf8_low: scanner.utf8_low, utf8_high: scanner.utf8_high }
+pack_array : State(value), ArrayScan -> State(value)
+pack_array = |base, scanner| { ..base, phase: scanner.phase, line: scanner.line, column: scanner.column, record_line: scanner.record_line, record_column: scanner.record_column, record_offset: scanner.record_offset, previous_cr: scanner.previous_cr, string: scanner.string, escape: scanner.escape, stack: scanner.stack, comment: scanner.comment, bom: scanner.bom, utf8_remaining: scanner.utf8_remaining, utf8_low: scanner.utf8_low, utf8_high: scanner.utf8_high }
 
 array_problem : State(value), ArrayScan, U64, JsonStream.Problem -> JsonStream.Error
 array_problem = |base, scanner, index, detail| Diagnostic.{ location: Text({ offset: base.offset + index, line: scanner.line, column: scanner.column }), path: [Record(base.number)], problem: detail }
 
 array_step : State(value), List(U8), Streaming.InputEnd -> Streaming.Step(State(value), value, JsonStream.Error)
 array_step = |initial, bytes, end| {
-	base = { ..initial, record: [], stack: [] }
+	# Keep the growing buffer out of the scanner. It only needs the length,
+	# and retaining another reference would copy the prefix on every chunk.
+	prefix = initial.record
+	step = scan_array({ ..initial, record: [] }, bytes, end, prefix.len())
+	state = step.state
+	consumed = step.consumed
+	match step.outcome {
+		Record(start) => record_result({ ..state, record: capture_record(prefix, bytes, start, consumed - 1) }, consumed)
+		NeedInput(start) => { state: { ..state, record: capture_record(prefix, bytes, start, consumed) }, consumed, outcome: NeedInput }
+		Failed(error) => { state, consumed, outcome: Failed(error) }
+		Done => { state, consumed, outcome: Done }
+	}
+}
+
+scan_array : State(value), List(U8), Streaming.InputEnd, U64 -> { state : State(value), consumed : U64, outcome : [Record(U64), NeedInput(U64), Failed(JsonStream.Error), Done] }
+scan_array = |initial, bytes, end, prefix_len| {
 	props = initial.props
-	var $record = initial.record
 	var $scan = { phase: initial.phase, line: initial.line, column: initial.column, record_offset: initial.record_offset, record_line: initial.record_line, record_column: initial.record_column, previous_cr: initial.previous_cr, string: initial.string, escape: initial.escape, stack: initial.stack, comment: initial.comment, bom: initial.bom, utf8_remaining: initial.utf8_remaining, utf8_low: initial.utf8_low, utf8_high: initial.utf8_high }
+	base = { ..initial, stack: [] }
 	var $index = 0
-	var $collecting = !$record.is_empty()
+	var $collecting = prefix_len > 0
 	var $capture_start = 0.U64
-	var $record_bytes = $record.len()
+	var $record_bytes = prefix_len
 	while $index < bytes.len() {
 		byte = bytes.get($index) ?? 0
 		# Consume an entirely ASCII, unescaped string in one framing step.
@@ -319,19 +339,19 @@ array_step = |initial, bytes, end| {
 			$index = $index + len
 			$record_bytes = $record_bytes + len
 			if $index < run_end {
-				return { state: pack_array(base, $scan, $record), consumed: $index, outcome: Failed(array_problem(base, $scan, $index, LimitExceeded({ resource: RecordBytes, max: props.max_record_bytes, observed: AtLeast((props.max_record_bytes) + 1) }))) }
+				return { state: pack_array(base, $scan), consumed: $index, outcome: Failed(array_problem(base, $scan, $index, LimitExceeded({ resource: RecordBytes, max: props.max_record_bytes, observed: AtLeast((props.max_record_bytes) + 1) }))) }
 			}
 		} else if $scan.string and $scan.comment == Normal {
 			if byte >= 0x80 or $scan.utf8_remaining > 0 {
 				match utf8_next($scan.utf8_remaining, $scan.utf8_low, $scan.utf8_high, byte) {
-					Err(_) => return { state: pack_array(base, $scan, $record), consumed: $index, outcome: Failed(array_problem(base, $scan, $index, InvalidUtf8)) }
+					Err(_) => return { state: pack_array(base, $scan), consumed: $index, outcome: Failed(array_problem(base, $scan, $index, InvalidUtf8)) }
 					Ok(validated) => {
 						$scan = { ..$scan, utf8_remaining: validated.remaining, utf8_low: validated.low, utf8_high: validated.high }
 					}
 				}
 			}
 			if $record_bytes >= props.max_record_bytes {
-				return { state: pack_array(base, $scan, $record), consumed: $index, outcome: Failed(array_problem(base, $scan, $index, LimitExceeded({ resource: RecordBytes, max: props.max_record_bytes, observed: AtLeast((props.max_record_bytes) + 1) }))) }
+				return { state: pack_array(base, $scan), consumed: $index, outcome: Failed(array_problem(base, $scan, $index, LimitExceeded({ resource: RecordBytes, max: props.max_record_bytes, observed: AtLeast((props.max_record_bytes) + 1) }))) }
 			}
 			if $scan.escape {
 				$scan = { ..$scan, escape: False }
@@ -360,12 +380,12 @@ array_step = |initial, bytes, end| {
 			$index = $index + len
 			$record_bytes = $record_bytes + len
 			if $index < run_end {
-				return { state: pack_array(base, $scan, $record), consumed: $index, outcome: Failed(array_problem(base, $scan, $index, LimitExceeded({ resource: RecordBytes, max: props.max_record_bytes, observed: AtLeast((props.max_record_bytes) + 1) }))) }
+				return { state: pack_array(base, $scan), consumed: $index, outcome: Failed(array_problem(base, $scan, $index, LimitExceeded({ resource: RecordBytes, max: props.max_record_bytes, observed: AtLeast((props.max_record_bytes) + 1) }))) }
 			}
 		} else {
 			if byte >= 0x80 or $scan.utf8_remaining > 0 {
 				match utf8_next($scan.utf8_remaining, $scan.utf8_low, $scan.utf8_high, byte) {
-					Err(_) => return { state: pack_array(base, $scan, $record), consumed: $index, outcome: Failed(array_problem(base, $scan, $index, InvalidUtf8)) }
+					Err(_) => return { state: pack_array(base, $scan), consumed: $index, outcome: Failed(array_problem(base, $scan, $index, InvalidUtf8)) }
 					Ok(validated) => {
 						$scan = { ..$scan, utf8_remaining: validated.remaining, utf8_low: validated.low, utf8_high: validated.high }
 					}
@@ -374,13 +394,13 @@ array_step = |initial, bytes, end| {
 			var $scan_byte = False
 			if $scan.phase == Bom {
 				if ($scan.bom == 1 and byte != 0xBB) or ($scan.bom == 2 and byte != 0xBF) {
-					return { state: pack_array(base, $scan, $record), consumed: $index, outcome: Failed(array_problem(base, $scan, $index, InvalidBom)) }
+					return { state: pack_array(base, $scan), consumed: $index, outcome: Failed(array_problem(base, $scan, $index, InvalidBom)) }
 				}
 				$scan = { ..$scan, bom: $scan.bom + 1, phase: if ($scan.bom == 2) Start else Bom }
 			} else if $scan.comment != Normal {
 				if $collecting {
 					if $record_bytes >= props.max_record_bytes {
-						return { state: pack_array(base, $scan, $record), consumed: $index, outcome: Failed(array_problem(base, $scan, $index, LimitExceeded({ resource: RecordBytes, max: props.max_record_bytes, observed: AtLeast((props.max_record_bytes) + 1) }))) }
+						return { state: pack_array(base, $scan), consumed: $index, outcome: Failed(array_problem(base, $scan, $index, LimitExceeded({ resource: RecordBytes, max: props.max_record_bytes, observed: AtLeast((props.max_record_bytes) + 1) }))) }
 					}
 				}
 				match $scan.comment {
@@ -392,7 +412,7 @@ array_step = |initial, bytes, end| {
 							$scan = { ..$scan, comment: BlockComment }
 						}
 						else {
-							return { state: pack_array(base, $scan, $record), consumed: $index, outcome: Failed(array_problem(base, $scan, $index, ExpectedComment)) }
+							return { state: pack_array(base, $scan), consumed: $index, outcome: Failed(array_problem(base, $scan, $index, ExpectedComment)) }
 						}
 					}
 					LineComment => {
@@ -424,29 +444,29 @@ array_step = |initial, bytes, end| {
 				}
 				else if ($scan.phase == First or $scan.phase == Next) and byte == ']' {
 					if $scan.phase == Next and !props.json.trailing_commas {
-						return { state: pack_array(base, $scan, $record), consumed: $index, outcome: Failed(array_problem(base, $scan, $index, TrailingComma)) }
+						return { state: pack_array(base, $scan), consumed: $index, outcome: Failed(array_problem(base, $scan, $index, TrailingComma)) }
 					}
 					$scan = { ..$scan, phase: End }
 				} else if $scan.phase == Start or $scan.phase == End or byte == ',' {
-					return { state: pack_array(base, $scan, $record), consumed: $index, outcome: Failed(array_problem(base, $scan, $index, if ($scan.phase == Start) ExpectedArray else if ($scan.phase == End) UnexpectedContent else ExpectedArrayItem)) }
+					return { state: pack_array(base, $scan), consumed: $index, outcome: Failed(array_problem(base, $scan, $index, if ($scan.phase == Start) ExpectedArray else if ($scan.phase == End) UnexpectedContent else ExpectedArrayItem)) }
 				} else {
 					if props.max_record_bytes == 0 {
-						return { state: pack_array(base, $scan, $record), consumed: $index, outcome: Failed(array_problem(base, $scan, $index, LimitExceeded({ resource: RecordBytes, max: props.max_record_bytes, observed: AtLeast((props.max_record_bytes) + 1) }))) }
+						return { state: pack_array(base, $scan), consumed: $index, outcome: Failed(array_problem(base, $scan, $index, LimitExceeded({ resource: RecordBytes, max: props.max_record_bytes, observed: AtLeast((props.max_record_bytes) + 1) }))) }
 					}
-					$scan = { ..$scan, record_offset: initial.offset + $index, record_line: $scan.line, record_column: $scan.column }
+					$scan = { ..$scan, record_offset: base.offset + $index, record_line: $scan.line, record_column: $scan.column }
 					$collecting = True
 					$capture_start = $index
 					$scan_byte = True
 				}
 			} else if !$scan.string and $scan.stack.is_empty() and (byte == ',' or byte == ']') {
 				$scan = { ..$scan, phase: if (byte == ',') Next else End, column: $scan.column + 1, previous_cr: False }
-				return record_result(capture_record(pack_array(base, $scan, $record), bytes, $capture_start, $index), $index + 1)
+				return { state: pack_array(base, $scan), consumed: $index + 1, outcome: Record($capture_start) }
 			} else {
 				$scan_byte = True
 			}
 			if $scan_byte {
 				if $record_bytes >= props.max_record_bytes {
-					return { state: pack_array(base, $scan, $record), consumed: $index, outcome: Failed(array_problem(base, $scan, $index, LimitExceeded({ resource: RecordBytes, max: props.max_record_bytes, observed: AtLeast((props.max_record_bytes) + 1) }))) }
+					return { state: pack_array(base, $scan), consumed: $index, outcome: Failed(array_problem(base, $scan, $index, LimitExceeded({ resource: RecordBytes, max: props.max_record_bytes, observed: AtLeast((props.max_record_bytes) + 1) }))) }
 				}
 				if byte == '"' {
 					$scan = { ..$scan, string: True }
@@ -456,12 +476,12 @@ array_step = |initial, bytes, end| {
 				}
 				else if byte == '[' or byte == '{' {
 					if $scan.stack.len() >= props.json.max_depth {
-						return { state: pack_array(base, $scan, $record), consumed: $index, outcome: Failed(array_problem(base, $scan, $index, LimitExceeded({ resource: Nesting, max: props.json.max_depth, observed: AtLeast((props.json.max_depth) + 1) }))) }
+						return { state: pack_array(base, $scan), consumed: $index, outcome: Failed(array_problem(base, $scan, $index, LimitExceeded({ resource: Nesting, max: props.json.max_depth, observed: AtLeast((props.json.max_depth) + 1) }))) }
 					}
 					$scan = { ..$scan, stack: $scan.stack.append(if (byte == '[') ']' else '}') }
 				} else if byte == ']' or byte == '}' {
 					if ($scan.stack.last() ?? 0) != byte {
-						return { state: pack_array(base, $scan, $record), consumed: $index, outcome: Failed(array_problem(base, $scan, $index, MismatchedDelimiter)) }
+						return { state: pack_array(base, $scan), consumed: $index, outcome: Failed(array_problem(base, $scan, $index, MismatchedDelimiter)) }
 					}
 					$scan = { ..$scan, stack: $scan.stack.drop_last(1) }
 				}
@@ -479,19 +499,16 @@ array_step = |initial, bytes, end| {
 			$index = $index + 1
 		}
 	}
-	if $collecting {
-		$record = capture_record(pack_array(base, $scan, $record), bytes, $capture_start, $index).record
-	}
 	if end == More {
-		return { state: pack_array(base, $scan, $record), consumed: $index, outcome: NeedInput }
+		return { state: pack_array(base, $scan), consumed: $index, outcome: NeedInput(if ($collecting) $capture_start else $index) }
 	}
 	if $scan.utf8_remaining != 0 {
-		return { state: pack_array(base, $scan, $record), consumed: $index, outcome: Failed(array_problem(base, $scan, $index, IncompleteUtf8)) }
+		return { state: pack_array(base, $scan), consumed: $index, outcome: Failed(array_problem(base, $scan, $index, IncompleteUtf8)) }
 	}
-	if $scan.phase != End or !$record.is_empty() or ($scan.comment != Normal and $scan.comment != LineComment) {
-		return { state: pack_array(base, $scan, $record), consumed: $index, outcome: Failed(array_problem(base, $scan, $index, IncompleteArray)) }
+	if $scan.phase != End or $collecting or ($scan.comment != Normal and $scan.comment != LineComment) {
+		return { state: pack_array(base, $scan), consumed: $index, outcome: Failed(array_problem(base, $scan, $index, IncompleteArray)) }
 	}
-	{ state: pack_array(base, $scan, $record), consumed: $index, outcome: Done }
+	{ state: pack_array(base, $scan), consumed: $index, outcome: Done }
 }
 
 Writer(value) : { props : JsonStream.WriteProps, render : Render(value), started : Bool }
