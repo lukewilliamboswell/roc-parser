@@ -120,6 +120,13 @@ target = Star.suite([
 		setup: |n| accepted(AsciiDoc.parse_str(Str.repeat("== Same\n\n", n), {})),
 		run: AsciiDoc.render_html,
 	}),
+	Bench.workload({
+		name: "asciidoc updated attributes",
+		cases: [256, 512, 1024, 2048, 4096],
+		max_growth: Linear,
+		setup: asciidoc_attributes,
+		run: updated_attributes,
+	}),
 	# The sample documents
 	Bench.scenario({ name: "json sample (CycloneDX SBOM)", setup: || sample_json, run: |text| JsonValue.parse_str(text, {}) }),
 	Bench.scenario({ name: "csv sample (orders export)", setup: || sample_csv, run: |text| CSV.parse_string_records(text, {}) }),
@@ -253,6 +260,20 @@ roc_parentheses = |n| "${Str.repeat("(", n)}1${Str.repeat(")", n)}"
 asciidoc_sections : U64 -> Str
 asciidoc_sections = |n| "= Title\n\n${pieces(n, "\n", |i| "== Section ${i.to_str()}\n\nA paragraph with *bold* and _emphasis_ ${i.to_str()}.\n\n* one\n* two\n")}"
 
+asciidoc_attributes : U64 -> List(AsciiDoc.Attribute)
+asciidoc_attributes = |n| indices(n).map(|i| { name: "key${i.to_str()}", value: "seed" })
+
+# Change the seed before taking a snapshot, so serializing the block
+# exercises insertion order after updates as well as bulk construction.
+updated_attributes : List(AsciiDoc.Attribute) -> List(AsciiDoc.Attribute)
+updated_attributes = |seed| {
+	doc = accepted(AsciiDoc.parse_str(":added: new\n\nBody", { attributes: seed }))
+	match doc.blocks.last() {
+		Ok(Rich(node)) => AsciiDoc.materialize_attributes(node.attrs)
+		_ => crash "expected a paragraph with attributes"
+	}
+}
+
 html_items : U64 -> Str
 html_items = |n| "<ul>${pieces(n, "", |i| "<li class=\"item\"><a href=\"/p/${i.to_str()}\">Item <b>${i.to_str()}</b></a></li>")}</ul>"
 
@@ -285,6 +306,11 @@ expect QIF.parse_str(qif_transactions(16), {}).is_ok()
 expect OFX.parse_str(ofx_transactions(16), {}).is_ok()
 expect RocSyntax.parse_str(roc_definitions(16), {}).status == Complete
 expect AsciiDoc.parse_str(asciidoc_sections(16), {}).is_ok()
+expect {
+	attributes = asciidoc_attributes(128)
+	view = updated_attributes(attributes)
+	view.keep_if(|item| item.name.starts_with("key")) == attributes and view.contains({ name: "added", value: "new" })
+}
 expect Html.parse_fragment(html_items(16), {}).is_ok()
 
 expect Svg.parse_str(svg_path(16), {}).is_ok()

@@ -57,19 +57,19 @@ the simpler paragraph, section, listing and literal variants.
 `Rich.attrs` uses an immutable `AsciiDoc.Attributes` scope. Parsed nodes share
 their document attribute snapshot and keep local metadata separately, preserving
 attribute order, duplicates and empty values without copying the document
-bindings into each node. `render_inline_attributes(text, node.attrs)` renders
-against that scope. The existing `render_inline(text, bindings)` accepts a
-plain list for independent inline input.
+bindings into each node. Use `AsciiDoc.render_inline_attributes(text, node.attrs)`
+to render against that scope. For independent inline input, pass a plain list
+to `AsciiDoc.render_inline(text, bindings)`.
 
-Use `materialize_attributes(node.attrs)` when a flat list is required for
-serialization or editing; this explicitly enumerates the ordered bindings.
-Parsed source updates share balanced name indexes; materializing an updated
-scope sorts its bindings by their retained insertion positions, taking
-O(N log N) work at this explicit boundary. Unchanged seed scopes reuse their
-already ordered immutable bindings.
-For a manually constructed block, use `attrs: AsciiDoc.attributes(bindings)`.
-To replace bindings, materialize and edit the list, then construct a new scope
-with `AsciiDoc.attributes`; the original snapshot remains unchanged.
+Call `AsciiDoc.materialize_attributes(node.attrs)` once before serializing or
+editing a scope. An unchanged seed reuses its ordered bindings. For an updated
+scope, the parser visits each retained name, including removed names, and
+orders the active bindings by insertion position in at most eight byte passes.
+This takes linear time in the number of retained names.
+
+Set `attrs: AsciiDoc.attributes(bindings)` when building a block by hand
+or replacing its scope with an edited list. Other blocks keep their original
+scopes.
 
 Input is bounded to 256 KiB, expanded input to 1 MiB and structural nesting to
 64 levels. Virtual includes default to a maximum depth of 16. Invalid input or
