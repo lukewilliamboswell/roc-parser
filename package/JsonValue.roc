@@ -1,4 +1,5 @@
 import DiagnosticOwnership
+import LinearOrder
 import Streaming
 import JsonConfig
 import Diagnostic
@@ -1523,7 +1524,7 @@ write_value = |buf, value, sort_keys, indent, depth| {
 				return Ok(buf.append('{').append('}'))
 			}
 			check_unique_keys(members)?
-			ordered = if (sort_keys) members.sort_with(compare_keys) else members
+			ordered = if (sort_keys) LinearOrder.by_bytes(members, |member| member.key.to_utf8()) else members
 			var $out = buf.append('{')
 			var $later = False
 			for member in ordered {
@@ -1633,32 +1634,6 @@ check_unique_keys = |members| {
 		}
 	}
 	Ok({})
-}
-
-## Order members by the UTF-8 bytes of their keys, which is code point order.
-compare_keys : Member, Member -> [Before, Same, After]
-compare_keys = |left, right| {
-	a = left.key.to_utf8()
-	b = right.key.to_utf8()
-	var $index = 0
-	while $index < a.len() and $index < b.len() {
-		x = a.get($index) ?? 0
-		y = b.get($index) ?? 0
-		if x < y {
-			return Before
-		}
-		if x > y {
-			return After
-		}
-		$index = $index + 1
-	}
-	if a.len() < b.len() {
-		Before
-	} else if a.len() > b.len() {
-		After
-	} else {
-		Same
-	}
 }
 
 # ------------------------------------------------------------------ tests

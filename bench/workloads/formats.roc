@@ -50,6 +50,17 @@ target = Star.suite([
 	# JSON
 	document("json long array", [2048, 4096, 8192, 16384, 32768], json_array, |text| accepted(JsonValue.parse_str(text, {}))),
 	document("json many keys", [1024, 2048, 4096, 8192, 16384], json_keys, |text| accepted(JsonValue.parse_str(text, {}))),
+	Bench.workload({
+		name: "json sorted keys",
+		cases: [1024, 2048, 4096, 8192, 16384],
+		setup: |n| {
+			text = json_keys(n)
+			{ value: accepted(JsonValue.parse_str(text, {})), bytes: text.count_utf8_bytes() }
+		},
+		run: |input| accepted(input.value.encode({ sort_keys: True })),
+		measure: Bench.input(|input| input.bytes),
+		max_growth: Linear,
+	}),
 	document("json deep nesting", [128, 256, 512, 1024, 2048], json_nested, |text| accepted(JsonValue.parse_str(text, { max_depth: 4096 }))),
 	document("json escaped string", [2048, 4096, 8192, 16384, 32768], json_escapes, |text| accepted(JsonValue.parse_str(text, {}))),
 	# CSV
