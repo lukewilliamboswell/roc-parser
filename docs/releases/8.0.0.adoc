@@ -1,0 +1,44 @@
+= roc-parser 8.0.0
+
+== Upgrade impact
+
+If you sort attributes when writing namespaced XML, replace the two-argument
+comparator in `SortedBy` with a function that returns a string key. For
+example, use `document.encode({ attribute_order: SortedBy(|name| name.local) })`
+to sort by local name. The writer orders keys by UTF-8 bytes and preserves
+input order for equal keys. Omitting `attribute_order` preserves all attributes
+in their original order.
+
+If you used the experimental `element_with_prepared_leaf` reader method in
+8.0.0-rc.1, switch to `reader.element()` after the start event and transform
+the returned node, or consume reader events directly. The final release
+does not include that preview method.
+
+== Use this release
+
+The package and examples work with Roc 0.1.0. The examples use basic-cli
+0.28.1. Add the package to your application header.
+
+[source,roc]
+----
+parser: "{package-url}",
+----
+
+== Parser performance
+
+Markdown indexes link definitions and matching code delimiters, and reuses
+the block stack for nested quotes. The first definition of a label still wins.
+AsciiDoc tracks suffixes for repeated section IDs. JSON and namespaced XML
+writers order keys in passes over their bytes. Large JSON arrays and XML
+trees reuse their child buffers. YAML and AsciiDoc allocate line and block
+storage using the input structure.
+
+The streaming decoders avoid copying growing JSON, OFX and QIF records when
+chunks are small. Markup validation indexes source locations for repeated
+warnings, and template planning groups holes in source order.
+
+== Contributor tooling
+
+The property tests and benchmarks use roc-star 0.10.0.
+Run `blueprint run check` for the bounded smoke checks or
+`blueprint run scaling` for optimized measurements across input sizes.

@@ -14,6 +14,14 @@ The package, examples and benchmarks use the compiler on `PATH` as `roc`.
 `compiler.yml` resolves one nightly for each CI or release run. The shared
 `setup-roc-nightly` action verifies the archive size and SHA-256 on each runner.
 
+CI also resolves the latest non-prerelease version from
+https://github.com/roc-lang/roc/releases/latest[roc-lang/roc] on every run.
+The same installer verifies that compiler. In a separate job it runs
+`blueprint run check -- package examples`, including the package tests,
+a release dry run, and the examples against both the source and the bundle.
+To reproduce it, put that compiler first on `PATH` as `roc` and run the
+same command. Both compiler jobs must pass the required `check` status.
+
 Blueprint provides Roc 0.1.0 as `roc-stable` for scripts and fuzz targets.
 The December 9 nightly crashes in `spec_constr` when instrumenting the XML
 and Records suites. To test a candidate compiler, run
@@ -114,10 +122,10 @@ requires another release.
 
 Run the `Release` workflow
 (https://github.com/lukewilliamboswell/roc-parser/blob/main/.github/workflows/release.yml[`release.yml`]) from the Actions tab on
-`main`, with `version` set to the new version, for example `7.1.0` or
-`7.1.0-rc.1` for a release candidate. Leave `nightly-tag` empty to resolve the
+`main`, with `version` set to the new version, for example `8.0.0` or
+`8.0.0-rc.1` for a release candidate. Leave `nightly-tag` empty to resolve the
 default compiler, or name an exact nightly to reproduce a prior run.
-The dispatch runs `blueprint run check` before assembly. The shared workflow
+The dispatch requires both the nightly and stable compiler checks before assembly. The shared workflow
 then validates the version, builds the package and tests the resulting
 archives with the same compiler. Its publishing jobs verify attestations
 and assets without running repository code.

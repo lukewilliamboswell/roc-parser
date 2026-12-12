@@ -1,11 +1,8 @@
 name: CI
 
-# The working tree on the latest Roc nightly. `blueprint run check` holds
-# everything a pull request must pass (scripts/check_all.roc lists it): the
-# package's checks and tests, the examples against tests/spec.json, a
-# release dry run against a loopback bundle, the manual's examples, native Roc
-# fuzz smoke campaigns, and Roc benchmark driver smoke runs. Cross-language
-# comparisons run locally. The `check` job is the required status check.
+# The nightly runs the full development suite. The latest stable compiler
+# independently tests the package, working-tree examples and packaged archive.
+# Both must pass the required `check` status and release validation.
 on:
   pull_request:
   push:
@@ -19,7 +16,7 @@ on:
     outputs:
       nightly:
         description: Exact Roc nightly that passed validation
-        value: ${{ jobs.check.outputs.nightly }}
+        value: ${{ jobs.nightly.outputs.tag }}
 
 permissions: {}
 
@@ -35,19 +32,38 @@ jobs:
     with:
       nightly-tag: ${{ inputs.nightly-tag || '' }}
 
-  check:
-    name: check
-    needs: nightly
-    if: always() && !cancelled()
+  stable:
+    name: Resolve the latest Roc release
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.latest.outputs.tag }}
+    steps:
+      - id: latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api repos/roc-lang/roc/releases/latest --jq 'if (.tag_name | test("^[0-9]+[.][0-9]+[.][0-9]+$")) then "tag=" + .tag_name else error("Expected a versioned Roc release") end' >> "$GITHUB_OUTPUT"
+
+  verify:
+    name: Roc ${{ matrix.tag }}
+    needs: [nightly, stable]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
       contents: read
-    outputs:
-      nightly: ${{ steps.compiler.outputs.tag }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - channel: nightly
+            tag: ${{ needs.nightly.outputs.tag }}
+          - channel: stable
+            tag: ${{ needs.stable.outputs.tag }}
     steps:
       - env:
-          SELECTED: ${{ needs.nightly.outputs.tag }}
+          SELECTED: ${{ matrix.tag }}
         run: test -n "$SELECTED"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -55,20 +71,22 @@ jobs:
       - uses: lukewilliamboswell/roc-automation/actions/setup-blueprint@c554614bc0fe370558c10845ba94e9ef355fe11e
         with:
           cache: 'true'
-          cache-workload: check
+          cache-workload: check-${{ matrix.channel }}
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.13'
-      - id: compiler
-        uses: lukewilliamboswell/roc-automation/actions/setup-roc-nightly@c554614bc0fe370558c10845ba94e9ef355fe11e
+      - uses: lukewilliamboswell/roc-automation/actions/setup-roc-nightly@c554614bc0fe370558c10845ba94e9ef355fe11e
         with:
-          nightly-tag: ${{ needs.nightly.outputs.tag }}
-      - run: blueprint run check
+          nightly-tag: ${{ matrix.tag }}
+      - if: matrix.channel == 'nightly'
+        run: blueprint run check
+      - if: matrix.channel == 'stable'
+        run: blueprint run check -- package examples
       - name: Upload evidence and reproducers
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: check-evidence
+          name: check-evidence-${{ matrix.channel }}
           path: |
             .roc-parser-tmp/fuzz/runs/
             .roc-parser-tmp/bench/quick/
@@ -76,3 +94,15 @@ jobs:
           if-no-files-found: ignore
           include-hidden-files: true
           retention-days: 14
+
+  check:
+    name: check
+    needs: verify
+    if: always() && !cancelled()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - env:
+          RESULT: ${{ needs.verify.result }}
+        run: test "$RESULT" = success
