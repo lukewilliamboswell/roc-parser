@@ -31,8 +31,11 @@ entry =
 # end::entry[]
 
 # tag::expects[]
-expect (entry).parse_str("name=roc") == Ok({ key: "name", value: "roc" })
-expect (entry).parse_str("empty=") == Ok({ key: "empty", value: "" })
+## Separate a key from its value.
+expect (entry).parse_str("name=roc")? == { key: "name", value: "roc" }
+
+## Keep an empty value.
+expect (entry).parse_str("empty=")? == { key: "empty", value: "" }
 # end::expects[]
 
 main! = |_args| {

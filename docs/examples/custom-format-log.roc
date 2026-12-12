@@ -61,14 +61,21 @@ entry =
 # end::entry[]
 
 # tag::tests[]
-expect (time).parse_str("09:05") == Ok({ hour: 9, minute: 5 })
-expect (time).parse_str("24:00") == Err(ParseError(Parser.Diagnostic.{ problem: NoSuchTime, location: Text({ offset: 0, line: 1, column: 1 }), path: [] }))
-expect (level).parse_str("WARN") == Ok(Warn)
+## Parse a zero-padded time.
+expect (time).parse_str("09:05")? == { hour: 9, minute: 5 }
 
+## Reject the hour 24 at the start of the time.
+expect (time).parse_str("24:00") == Err(ParseError(Parser.Diagnostic.{ problem: NoSuchTime, location: Text({ offset: 0, line: 1, column: 1 }), path: [] }))
+
+## Recognise the warning level.
+expect (level).parse_str("WARN")? == Warn
+
+## Keep the entire message including spaces.
 expect
 	(entry).parse_str("12:30 WARN disk almost full")
 		== Ok({ time: { hour: 12, minute: 30 }, level: Warn, message: "disk almost full" })
 
+## Reject an unsupported log level.
 expect (entry).parse_str("12:30 DEBUG hello").is_err()
 # end::tests[]
 

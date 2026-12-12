@@ -11,13 +11,9 @@ endif::[]
 :idprefix: _
 :idseparator: _
 
-This chapter shows how to read a JSON document into a value whose shape you
-do not have to know in advance, walk it, report mistakes with a line and
-column, choose how strict to be, and write a value back out. It is for Roc
-programmers who have added `parser` to their app's dependencies and need to
-handle JSON that a record type cannot describe: software bills of materials,
-JSON Schema files, configuration with comments, or data that must pass
-through unchanged.
+Use `JsonValue` when keys vary, arrays mix types, or you need to keep
+object member order and the exact spelling of numbers. Encoding the value
+again can change whitespace and string escapes.
 
 By default the parser is strict: it accepts only the JSON of
 https://www.rfc-editor.org/rfc/rfc8259[RFC 8259], and also rejects repeated
@@ -25,7 +21,7 @@ keys and nesting deeper than 128 levels. Options relax it for common
 variants, such as comments, trailing commas and a byte order mark, and add
 checks, such as size limits and I-JSON numbers. It reads complete documents
 held in memory. For NDJSON or large top-level arrays, use
-<<json-streaming,chunked record reading and writing>>.
+xref:json.adoc#json-streaming[chunked record reading and writing].
 
 The complete-document examples on this page come from
 link:{src}/docs/examples/json-guide.roc[`docs/examples/json-guide.roc`],
@@ -36,7 +32,7 @@ which CI checks and runs, and imports `parser.JsonValue`.
 
 Roc auto-imports a builtin module named `Json`. It decodes a document
 straight into a record, list or other type that you name in an annotation,
-in the way <<choosing-an-approach>> describes. Use it when you know the
+in the way xref:choosing-an-approach.adoc#choosing-an-approach[Choosing how to read your input] describes. Use it when you know the
 shape of the document and a Roc type can hold all of it.
 
 Use `JsonValue` when a record type cannot describe the document, or would
@@ -76,7 +72,7 @@ JsonValue := [
 ----
 
 An `Object` keeps its members in source order. A `Number` holds the
-number's text exactly as written; <<json-numbers>> explains why and how to
+number's text exactly as written; xref:json.adoc#json-numbers[JSON numbers] explains why and how to
 convert it. `JsonValue` has methods for the common lookups:
 
 * `get(key)` is the value of the first member named `key`, `at(index)` the
@@ -174,11 +170,11 @@ include::examples/json-guide.expected[lines=6..12]
 The second error is at column 11 although `tru` is the tenth character,
 because `é` is two bytes in UTF-8. JSON has no single-quoted strings and no
 comments, and a document holds exactly one value, so text after the first
-value is an error rather than a second document; <<json-compose>> shows how to
+value is an error rather than a second document; xref:json.adoc#json-compose[composing JSON parsers] shows how to
 read several values. The last input is a `\u` escape for half of a UTF-16
 surrogate pair, with no other half. RFC 8259 leaves such escapes to the
 implementation. A Roc `Str` cannot hold one, so `JsonValue` rejects it
-unless you ask for U+FFFD instead (see <<json-options>>).
+unless you ask for U+FFFD instead (see xref:json.adoc#json-options[JSON options]).
 
 [#json-numbers]
 == Numbers keep their text
@@ -264,7 +260,7 @@ is one: it defines `extension` and `prop_Element_extension` twice in the
 same object, with equal values each time. Strict parsing rejects it;
 `CollapseIdentical` reads it and would still report a copy with a different
 value. The conformance review reads the pinned schema this way (see
-<<conformance-json>>).
+xref:conformance.adoc#conformance-json[JSON conformance]).
 
 [#json-options]
 == Choose how strict to be
@@ -350,7 +346,7 @@ instead of an error. A complete pair is always decoded.
 
 |`duplicates`
 |`Reject`
-|What a repeated key means; see <<json-duplicates>>.
+|What a repeated key means; see xref:json.adoc#json-duplicates[repeated keys].
 
 |`top_level`
 |`Any`
@@ -391,7 +387,7 @@ include::examples/json-guide.expected[lines=29..30]
 
 `/*` inside a string, as in `"src/**/*.ts"`, is text, not a comment. An
 unterminated block comment is reported where it opens. These two options
-do not make the parser read JSON5; see <<json-unsupported>>.
+do not make the parser read JSON5; see xref:json.adoc#json-unsupported[unsupported JSON features].
 
 === Read files with a byte order mark
 
@@ -556,7 +552,7 @@ error, because Roc's own escape is written `\u(E9)`; a single `\n` puts a
 real line break inside the JSON string, which strict JSON rejects.
 
 For a file, import its text as a `Str` and require a checked conversion in a
-top-level declaration, as <<compile-time-parsing>> describes:
+top-level declaration, as xref:compile-time-parsing.adoc#compile-time-parsing[Parse and validate during compilation] describes:
 
 [source,roc]
 ----
@@ -651,7 +647,7 @@ number may share its record's bytes, but does not retain preceding records.
 Use a pull loop to process and discard values instead of collecting the
 whole stream.
 
-Configure the shared <<streaming,error policy>> with
+Configure the shared xref:streaming.adoc#streaming[error policy] with
 `errors: { policy: ReportInvalidRecords }` in the reader props. NDJSON can report or
 skip a rejected line because its framing is independent. Array syntax
 errors, invalid encoding, resource limits and source failures are terminal.
@@ -683,7 +679,7 @@ records or top-level array items, but collects each item as a tree. Numbers
 and unescaped strings share their input memory, so complete-document values
 can keep the whole document alive and streamed values can keep their record
 alive.
-JSON5:: Only the relaxations listed in <<json-options>> are available.
+JSON5:: Only the relaxations listed in xref:json.adoc#json-options[JSON options] are available.
 Single-quoted strings, unquoted keys, hexadecimal numbers, leading or
 trailing decimal points, a leading `+`, and line breaks escaped inside
 strings are always errors.
@@ -711,5 +707,5 @@ with a hash table in larger ones. The module's tests parse an object with
 a time limit per input, to catch quadratic behaviour. Number text, and
 strings without escapes, are slices of the input string rather than copies.
 The benchmark harness compares `JsonValue.parse_str` with serde_json, Go's
-`encoding/json` and Python's `json`; see <<benchmarks>> and
-<<performance-fairness>>.
+`encoding/json` and Python's `json`; see xref:benchmarks.adoc#benchmarks[Benchmarks] and
+xref:performance.adoc#performance-fairness[comparison limits].

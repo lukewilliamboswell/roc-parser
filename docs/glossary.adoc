@@ -31,8 +31,7 @@ or until a condition holds.
 [#glossary-combinator]
 == Combinator
 A function that builds a parser from other parsers, such as `keep`, `skip`,
-`many` or `one_of`. A parser for a whole format is built by combining small
-ones. See <<modules,Modules>>.
+`many` or `one_of`. Combine small parsers to read a complete document. See xref:modules.adoc#modules[Modules].
 
 [#glossary-consumption]
 == Consumption
@@ -63,13 +62,13 @@ In type-directed decoding, a type whose methods (`parse_str`,
 from the input. `CSV.Format(errors)` and `Yaml.Format(errors)` are formats; ordinary callers use them
 through `CSV.decode_str` and `Yaml.decode_str`. Custom scalar decoders name the
 format and their complete error row in `parser_for`. See
-<<glossary-parser-for,`parser_for`>>.
+xref:glossary.adoc#glossary-parser-for[`parser_for`].
 
 [#glossary-framing]
 == Framing (HTTP)
 How the receiver finds where a message body ends: by `Transfer-Encoding:
 chunked`, by `Content-Length`, or, for a response with neither, by the end of
-the connection. See <<glossary-smuggling,smuggling>>.
+the connection. See xref:glossary.adoc#glossary-smuggling[smuggling].
 
 [#glossary-furthest-failure]
 == Furthest failure
@@ -84,7 +83,7 @@ The Internet JSON profile of https://www.rfc-editor.org/rfc/rfc7493[RFC 7493]:
 JSON restricted so that every reader gets the same data. Among other rules,
 numbers should fit an IEEE 754 double and keys must be unique.
 `JsonValue.parse_str` checks its number rule with `interoperable_numbers:
-True`, and rejects repeated keys by default. See <<json-options>>.
+True`, and rejects repeated keys by default. See xref:json.adoc#json-options[JSON options].
 
 [#glossary-input]
 == Input
@@ -97,13 +96,13 @@ record decoding it is a `CSV.Record`, a list of fields.
 JSON with comments: JSON that also allows `//` and `/* */` comments and, in
 most tools, trailing commas, as in `tsconfig.json` and editor settings.
 `JsonValue.parse_str` reads it with `comments: True` and
-`trailing_commas: True`. It is not JSON5. See <<json-options>>.
+`trailing_commas: True`. It is not JSON5. See xref:json.adoc#json-options[JSON options].
 
 [#glossary-known-failure]
 == Known failure
 A conformance case where the library and the oracle disagree on purpose,
 listed with its reason in a `known-failures.json` file. See
-<<conformance,Conformance>>.
+xref:conformance.adoc#conformance[Conformance].
 
 [#glossary-method]
 == Method
@@ -111,7 +110,7 @@ A function that belongs to a type, defined in the `.{ }` block after the type
 declaration and called with a dot on a value: `parser.keep(field)` calls
 `Parser.keep(parser, field)`. This manual writes calls in that method-call
 style. The compiler finds the method from the value's type, which is
-<<glossary-static-dispatch,static dispatch>>.
+xref:glossary.adoc#glossary-static-dispatch[static dispatch].
 
 [#glossary-opaque-nominal-type]
 == Opaque nominal type
@@ -125,7 +124,7 @@ as `Yaml`, `JsonValue` or `Markdown`, shows its tags, so you can match on them.
 A trusted reference implementation whose results a test compares with the
 library's, such as Python's `csv` module for CSV or expat for XML. When the
 oracle is itself wrong, the specification decides. See
-<<conformance,Conformance>>.
+xref:conformance.adoc#conformance[Conformance].
 
 [#glossary-parseable]
 == `Parseable`
@@ -143,7 +142,7 @@ or a `ParseError` with a typed problem, location and logical path.
 == `parser_for`
 The method the compiler derives for records, tuples, lists and the builtin
 scalar types, which reads a value of that type with a given
-<<glossary-format,format>>. It is how `CSV.decode_str` and `Yaml.decode_str` decode
+xref:glossary.adoc#glossary-format[format]. It is how `CSV.decode_str` and `Yaml.decode_str` decode
 into the type your annotation names. A field of type `Try(a, [Missing])` is
 optional. A missing required field is reported by the format with a typed
 problem and a path identifying the field.
@@ -157,21 +156,21 @@ leftover.
 
 [#glossary-progress]
 == Progress
-See <<glossary-consumption,consumption>>.
+See xref:glossary.adoc#glossary-consumption[consumption].
 
 [#glossary-property-test]
 == Property test
 A test that generates many inputs and checks a rule that must hold for every
 one of them, such as "the parser never crashes" or "parsing a rendered value
 gives back the value". This package runs its property tests with coverage
-guidance from the `roc-star` platform. See <<property-testing,Property testing>>.
+guidance from the `roc-star` platform. See xref:property-testing.adoc#property-testing[Property testing].
 
 [#glossary-smuggling]
 == Request smuggling (HTTP)
 An attack in which two programs that read the same bytes, such as a proxy and
 a server, disagree on where one message ends. The attacker hides a second
-request inside the first one's body. A parser prevents it by rejecting any
-message whose framing could be read two ways.
+request inside the first one's body. Reject ambiguous framing and close the
+connection after a framing error. See xref:http.adoc#http-security[HTTP framing checks].
 
 [#glossary-soft-line-break]
 == Soft line break (CommonMark)

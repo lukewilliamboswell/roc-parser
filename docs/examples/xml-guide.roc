@@ -187,4 +187,9 @@ main! = |_args| {
 	Ok({})
 }
 
-expect Xml.parse_str(feed_text, {}).map_ok(|xml| xml.root.children_named("entry").last().map_ok(|entry| entry.children_named("title").first().map_ok(|title| title.text()))) == Ok(Ok(Ok("<Hello> \u(1F600)")))
+## Decode the title of the last feed entry.
+expect {
+	feed = Xml.parse_str(feed_text, {})?
+	entry = feed.root.children_named("entry").last()?
+	entry.children_named("title").first()?.text() == "<Hello> \u(1F600)"
+}

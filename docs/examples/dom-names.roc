@@ -23,11 +23,20 @@ plain_href = { namespace: NoNamespace, prefix: Unprefixed, local: "xlink:href" }
 qualified_href = Markup.Name.from_qualified({ namespace: Uri("http://www.w3.org/1999/xlink"), spelling: "xlink:href", context: Attribute })
 # end::names[]
 
-expect computed_svg == Ok({ namespace: svg, prefix: Prefix("s"), local: "a=b" })
+## Computed SVG names permit an equals sign.
+expect computed_svg? == { namespace: svg, prefix: Prefix("s"), local: "a=b" }
+
+## An unprefixed HTML name can contain a colon.
 expect plain_html == { namespace: html, prefix: Unprefixed, local: "h:div" }
-expect qualified_html == Ok({ namespace: html, prefix: Prefix("h"), local: "div" })
-expect Ok(plain_href) != qualified_href
-expect Ok(plain_html.qualified()) == qualified_html.map_ok(|name| name.qualified())
+
+## Namespace-aware construction separates prefix and local name.
+expect qualified_html? == { namespace: html, prefix: Prefix("h"), local: "div" }
+
+## An XLink attribute differs from a plain attribute with a colon.
+expect plain_href != qualified_href?
+
+## Different name identities can share a spelling.
+expect plain_html.qualified() == qualified_html?.qualified()
 
 main! = |_args| {
 	Stdout.line!("DOM names retain explicit identity")?

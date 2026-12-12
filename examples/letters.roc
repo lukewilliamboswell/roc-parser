@@ -4,69 +4,33 @@ app [main!] {
 }
 
 import cli.OsStr
-import cli.Stderr
 import cli.Stdout
 import parser.Parser
 main! : List(OsStr) => Try({}, _)
 main! = |args| {
-	input = args.get(1).map_ok(OsStr.display) ?? "AAAiBByAABBwBtCCCiAyArBBx"
-	result : Try(List(Letter), [ParseError(Parser.Diagnostic(Parser.Problem(_)))])
-	result = (letter_parser.many()).parse_str(input)
-
-	match result.map_ok(count_letter_as) {
-		Ok(count) => Stdout.line!("I counted ${count.to_str()} letter A's!")?
-		Err(_) => Stderr.line!("Failed while parsing input")?
-	}
-	Ok({})
+	input = args.first().map_ok(OsStr.display) ?? "AAAiBByAABBwBtCCCiAyArBBx"
+	letters = (letter_parser.many()).parse_str(input)?
+	count = letters.fold(0.U64, |total, letter| if (letter == A) total + 1 else total)
+	Stdout.line!("I counted ${count.to_str()} letter A's!")
 }
 
 Letter : [A, B, C, Other]
 
-# Helper to check if a letter is an A tag
-is_a : Letter -> Bool
-is_a = |l| l == A
-
-# Count the number of Letter A's
-count_letter_as : List(Letter) -> U64
-count_letter_as = |letters|
-	letters
-		.keep_if(is_a)
-		.map(|_| 1)
-		.sum()
-
-# Build a custom parser to convert utf8 input into Letter tags
 letter_parser : Parser(List(U8), Letter, _)
-letter_parser = Parser.custom(
-	|input| {
-		val_result : Try(Letter, [ParseError(Parser.Diagnostic(Parser.Problem(_)))])
-		val_result =
-			match input {
-				[] => Err(ParseError(Parser.Diagnostic.{ problem: UnexpectedEnd, location: InputOffset(0), path: [] }))
-				['A', ..] => Ok(A)
-				['B', ..] => Ok(B)
-				['C', ..] => Ok(C)
-				_ => Ok(Other)
-			}
-
-		val_result
-			.map_ok(|val| { value: val, rest: input.drop_first(1) })
+letter_parser = Parser.Utf8.any_codeunit({}).map(
+	|byte| match byte {
+		'A' => A
+		'B' => B
+		'C' => C
+		_ => Other
 	},
 )
 
-# Test we can parse a single B letter
 ## A single B byte parses as the B tag.
-expect {
-	input = "B"
-	parser = letter_parser
-	result = parser.parse_str(input)?
-	result == B
-}
+expect (letter_parser).parse_str("B")? == B
 
-# Test we can parse a number of different letters
+## A single letter requires at least one byte.
+expect (letter_parser).parse_str("").is_err()
+
 ## Multiple bytes parse into their corresponding letter tags.
-expect {
-	input = "BCXA"
-	parser = letter_parser.many()
-	result = parser.parse_str(input)?
-	result == [B, C, Other, A]
-}
+expect (letter_parser.many()).parse_str("BCXA")? == [B, C, Other, A]

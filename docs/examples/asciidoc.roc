@@ -19,7 +19,7 @@ describe = |text| {
 	}
 }
 
-main! = |_| Stdout.line!(describe(source))
+main! = |_args| Stdout.line!(describe(source))
 
 # end::example[]
 

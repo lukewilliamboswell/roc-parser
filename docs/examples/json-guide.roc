@@ -356,11 +356,17 @@ main! = |_args| {
 	Ok({})
 }
 
-expect lock.get("greeting") == Ok(String("café \u(1F600)"))
+## Decode both literal and escaped characters.
+expect lock.get("greeting")? == String("café \u(1F600)")
 
 # tag::byte-limits[]
-expect JsonValue.parse_str("null", { max_bytes: 4 }) == Ok(Null)
+## The document byte limit is inclusive.
+expect JsonValue.parse_str("null", { max_bytes: 4 })? == Null
+
+## The encoded limit includes both quotes.
 expect JsonValue.encode(String("é"), { max_bytes: 4 }).map_ok(|bytes| Str.from_utf8(bytes) ?? crash "JSON encoding produced invalid UTF-8") == Ok("\"é\"")
+
+## Count UTF-8 bytes when checking the output limit.
 expect JsonValue.encode(String("é"), { max_bytes: 3 }).map_ok(|bytes| Str.from_utf8(bytes) ?? crash "JSON encoding produced invalid UTF-8") == Err(InvalidJsonValue(Parser.Diagnostic.{ problem: LimitExceeded({ resource: DocumentBytes, max: 3, observed: AtLeast(4) }), location: Unavailable(GeneratedValue), path: [] }))
 # end::byte-limits[]
 

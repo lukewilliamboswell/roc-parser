@@ -111,7 +111,7 @@ and 256 KiB of unrelated markup. Both the source chunk and captured record must
 be released: only the retained string remains live after the drain. This checks
 retention by returned values separately from the discard-all parser-state test.
 
-The conformance review uses the shared <<correctness-oracle-cache,correctness oracle cache>>.
+The conformance review uses the shared xref:streaming.adoc#correctness-oracle-cache[correctness oracle cache].
 
 Errors use `{ problem, location, path }`. Source failures retain original byte
 coordinates; detached values explicitly identify unavailable locations. Limits

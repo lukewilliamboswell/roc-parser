@@ -27,6 +27,7 @@ leaves = |t| {
 	}
 }
 
+## Count leaves across nested lists.
 expect (tree({})).parse_str("[1,[2,3],[]]").map_ok(leaves) == Ok(3)
 # end::lazy[]
 
@@ -44,7 +45,8 @@ expr =
 		.skip(Parser.Utf8.codeunit('+'))
 		.keep(term)
 
-expect (expr).parse_str("1+(2+3)") == Ok(6)
+## Evaluate a parenthesised sum.
+expect (expr).parse_str("1+(2+3)")? == 6
 # end::mutual[]
 
 main! = |_args| {

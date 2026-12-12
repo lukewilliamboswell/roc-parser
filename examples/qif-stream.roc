@@ -10,7 +10,7 @@ import parser.Parser
 ## Canonicalize QIF from stdin to stdout without retaining the document.
 ## Full success requires consuming the parser's Finished event.
 
-main! = |_| {
+main! = |_args| {
 	for! chunk in (QIF.encoder({})).write_stream((QIF.decoder({})).values_stream(Stdin.chunks())) {
 		Stdout.write_bytes!(chunk?)?
 	}

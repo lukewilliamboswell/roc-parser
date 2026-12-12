@@ -10,11 +10,8 @@ endif::[]
 :idprefix: _
 :idseparator: _
 
-This chapter shows how to turn Markdown text into a tree of Roc values and how
-to walk that tree to produce your own output, such as HTML or a table of
-contents. It is a set of how-to guides for readers who already know basic Roc
-and have added roc-parser to an app. By the end you can parse a document, read
-its blocks and inline content, pull out YAML frontmatter, and write a renderer.
+Parse a document into blocks and inline content, then walk the tree
+to extract headings, read YAML frontmatter or render HTML.
 
 The `Markdown` module follows CommonMark 0.31.2 plus the GitHub Flavored
 Markdown (GFM) extensions for tables, task list items, strikethrough and
@@ -26,7 +23,7 @@ Raw HTML in the source passes through unchanged as `HtmlBlock` and
 `HtmlInline` values. The parser does not apply the GFM tagfilter and does not
 check link destinations, so a `javascript:` URL is kept as written. If you
 render Markdown you did not write, sanitise the HTML you produce or drop those
-nodes and unsafe URLs. See <<markdown-render>>.
+nodes and unsafe URLs. See xref:markdown.adoc#markdown-render[rendering Markdown].
 ====
 
 == Parse a document into blocks
@@ -97,7 +94,7 @@ The block variants are:
 |Raw HTML, including its trailing newline, exactly as written.
 
 |`Frontmatter(raw)`
-|The raw text of a leading frontmatter block; only ever the first block. See <<markdown-frontmatter,Read frontmatter>>.
+|The raw text of a leading frontmatter block; only ever the first block. See xref:markdown.adoc#markdown-frontmatter[Read frontmatter].
 |===
 
 Block quotes and lists nest at most 1,000 levels deep. Deeper `>` and list
@@ -207,7 +204,7 @@ is exactly `---`, `Markdown.parse_str` returns the lines between them as the
 first block, `Frontmatter(raw)`, and parses the rest as Markdown.
 `Markdown.frontmatter(blocks)` returns that text, or `Err(Missing)` when the
 document has none. The parser does not interpret the text. Pass it to the YAML
-parser (see <<yaml>>) to read the fields:
+parser (see xref:yaml.adoc#yaml[YAML]) to read the fields:
 
 [source,roc]
 ----
@@ -315,10 +312,7 @@ The {api}[API reference] lists every type and function in the module.
 [#markdown-performance]
 == Performance
 
-`Markdown.parse_str` parses about 30 MB/s on an Apple M2, building the block
-tree and every inline: a typical README in about 0.15 ms and a 1 MiB document
-in about 32 ms. That is about 2.7 times slower than goldmark (Go) and comrak
-(Rust), 7 times slower than pulldown-cmark, and 10 times faster than
-markdown-it-py. Parsing stays linear
-on runs of unmatched emphasis and brackets and on deeply nested block quotes
-and lists. See <<performance>> for the measurements and caveats.
+Measure both block and inline parsing on documents like yours. Include
+reference links with many distinct definitions, long unmatched delimiter
+runs and deeply nested lists. See xref:benchmarks.adoc#benchmarks-growth[scaling benchmarks] for how to vary
+the size of each input.

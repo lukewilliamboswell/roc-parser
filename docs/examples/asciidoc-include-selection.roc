@@ -32,7 +32,7 @@ strict = |attributes| {
 	}
 }
 
-main! = |_| {
+main! = |_args| {
 	for attributes in ["lines=3..4", "tag=body,indent=0", "tag=bdy", "lines=4..3"] {
 		Stdout.line!(strict(attributes))?
 	}

@@ -25,7 +25,7 @@ pair =
 people : Str -> Try(List({ name : Str, age : U64 }), [InvalidCsv(CSV.Error)])
 people = |text| CSV.decode_str(text, {})
 
-# HTTP: parse one message; bytes after it are left for the next message.
+# HTTP: require exactly one message. The complete-input parser rejects trailing bytes.
 http_target : Str -> Str
 http_target = |text| {
 	match HTTP.Request.parse_bytes(text.to_utf8(), {}) {

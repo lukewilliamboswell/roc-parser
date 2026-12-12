@@ -16,7 +16,7 @@ for fifty years, and almost every choice in the `Parser` and `Parser.Utf8` modul
 repeats, adapts or deliberately declines something from that history. This
 chapter traces those ideas to their sources, so you can see why the library
 behaves as it does and where it differs from the libraries you may already
-know. It assumes you have read <<combinator-primer>>; you do not need it to
+know. It assumes you have read xref:combinator-primer.adoc#combinator-primer[Your first parser]; you do not need it to
 use the package.
 
 The examples come from
@@ -134,7 +134,7 @@ The costs are the ones Parsec was designed to avoid: a grammar whose
 alternatives share long prefixes re-reads them, and without help a failure
 deep inside an early alternative would be replaced by the failures of the
 later ones. The furthest-failure rule described below provides that help,
-and <<combinators>> shows how to order alternatives so that re-reading rarely
+and xref:combinators.adoc#combinators[Combinators by task] shows how to order alternatives so that re-reading rarely
 matters.
 
 == Repetition that always ends
@@ -184,7 +184,7 @@ through a function that returns other errors too.
 
 The format modules go further on their own: `Yaml` and `Xml` report line
 and column, `CSV` the record and field, and `HTTP` the byte offset, each in an
-error tag named after the format. <<errors>> shows how to present them.
+error tag named after the format. xref:errors.adoc#errors[Report parse errors] shows how to present them.
 
 [#_bytes_not_characters_2]
 == Bytes, not characters
@@ -212,7 +212,7 @@ building a parser until it is used. Roc evaluates eagerly, so a parser that
 refers to itself would be built forever. `Parser.lazy` takes a function that
 builds the parser and calls it only when the parser runs, exactly as
 elm/parser's `lazy : (() -> Parser a) -> Parser a` does for eager Elm.
-<<combinators>> shows it in use.
+xref:combinators.adoc#combinators[Combinators by task] shows it in use.
 
 Left recursion, where a rule starts with itself (`expr = expr "-" term`), is
 a different problem. A top-down parser calls the rule again before reading
@@ -232,14 +232,10 @@ _packrat parsing_ (2002) fixes this by memoizing every rule's result at every
 position, which guarantees linear time at the cost of memory proportional to
 the input times the number of rules.
 
-roc-parser does not memoize. For the formats it targets, careful ordering of
-alternatives keeps backtracking shallow, and memoization would cost memory on
-every input to protect against grammars that are rare in practice. Where
-speed matters most, the package goes further: <<adding-a-format>> explains
-that the CSV, XML, HTTP and Markdown modules moved their document-level
-parsing from combinators to byte scanners with an explicit stack, to stay
-linear in the input size and avoid deep recursion. Combinators remain the
-interface for composing them and for writing your own parsers.
+roc-parser does not memoize. Put common prefixes outside alternatives to
+avoid repeated work. For large documents, scanners can read runs of bytes
+directly while an explicit stack tracks nesting. See xref:adding-a-format.adoc#adding-a-format[Add a format module]
+for the design choices behind a new format module.
 
 == Combinators and parser generators
 
@@ -255,7 +251,7 @@ Combinators trade that analysis for being ordinary code. The grammar is
 written in the host language, can be tested piece by piece with `expect`,
 uses the host's types, and needs no build step. You can add a combinator of
 your own whenever the grammar needs one, such as a parser whose next step
-depends on a value already read. <<choosing-an-approach>> covers when that
+depends on a value already read. xref:choosing-an-approach.adoc#choosing-an-approach[Choosing how to read your input] covers when that
 trade is worth making.
 
 == Testing against the specification
@@ -266,7 +262,7 @@ should hold for every input, and let the tool generate inputs to try to break
 it. roc-parser's quality process follows that approach. Fuzz targets check
 properties such as "parsing never crashes", and review scripts compare every
 format with a mature independent implementation, its _oracle_, on generated
-and conformance-suite inputs. <<property-testing>> describes the process.
+and conformance-suite inputs. xref:property-testing.adoc#property-testing[property testing] describes the process.
 
 == How roc-parser compares
 

@@ -17,8 +17,8 @@ and resource limits.
 
 == The modules at a glance
 
-The package exposes fifteen roots. Shared parser primitives and quotation
-helpers live under `Parser`; format-specific constructors live with their values.
+Import a module from the package, such as `import parser.CSV`. Look under
+`Parser` for shared primitives and quotation helpers.
 
 [cols="1,3,3",options="header"]
 |===
@@ -27,7 +27,7 @@ helpers live under `Parser`; format-specific constructors live with their values
 |`CSV` |Read raw fields or decode records |`CSV.parse_str(source, {})`, `CSV.decode_str(source, {})`
 |`HTTP` |Read request and response messages |`HTTP.Request.parse_bytes(bytes, {})`, `HTTP.Response.parser({})`
 |`Html` |Check HTML documents, fragments and templates |`Html.parse_str`, `Html.parse_fragment`, `Html.RepairContext`
-|`JsonValue` |Read lossless JSON trees and record streams |`JsonValue.parse_str`, `JsonValue.record_decoder`, `value.encode({})`
+|`JsonValue` |Keep JSON member order and number spelling, read record streams |`JsonValue.parse_str`, `JsonValue.record_decoder`, `value.encode({})`
 |`Markdown` |Parse CommonMark and GFM |`Markdown.parse_str(source, {})`
 |`Markup` |Use shared names, source trees, contexts and templates |`Markup.Name`, `Markup.Context`, `Markup.Template.Plan`
 |`MathML` |Check MathML documents and fragments |`MathML.parse_str`, `MathML.parse_fragment`
@@ -50,19 +50,19 @@ all input, while `parser.run_str(source)` returns `{ value, rest }`.
 
 Failures carry `Parser.Diagnostic(problem)`: `{ problem, location, path }`.
 Native formats wrap this in their own failure tag, such as `InvalidXml`.
-Generic parser runners use `ParseError`. See <<errors>> for locations, logical
+Generic parser runners use `ParseError`. See xref:errors.adoc#errors[Report parse errors] for locations, logical
 paths, bounded source excerpts and rendering.
 
-Streaming uses the same receiver methods for every format. Construct a decoder,
+Formats that support chunked input share decoder methods. Construct a decoder,
 then call `decoder.read_iter(chunks)`, `decoder.read_stream(source)` or
 `decoder.collect(chunks)`. Configure recovery in the constructor's `errors`
-props. Encoders provide `write_iter` and `write_stream`; see <<streaming>>.
+props. Encoders provide `write_iter` and `write_stream`; see xref:streaming.adoc#streaming[streaming].
 
 Checked quotations use `from_quote`. Runtime `validate` returns native typed
 failures; `Parser.Quotation.require` asserts a checked constant, and quotation
-hooks render compiler text at that boundary. See <<compile-time-parsing>>.
+hooks render compiler text at that boundary. See xref:compile-time-parsing.adoc#compile-time-parsing[Parse and validate during compilation].
 
-The following complete program demonstrates the entry points:
+These definitions come from {src}/docs/examples/reference-modules.roc[the runnable example].
 
 [source,roc]
 ----
@@ -79,7 +79,7 @@ include::examples/reference-modules.expected[]
 `Parser(input, value, problem)` describes a computation over input. Compose it
 with receiver operations such as `keep`, `skip`, `map`, `many` and `sep_by`.
 `Parser.one_of` chooses alternatives, and `Parser.custom` adapts a primitive
-with a structured diagnostic. See <<combinator-primer>> and <<combinators>>.
+with a structured diagnostic. See xref:combinator-primer.adoc#combinator-primer[Your first parser] and xref:combinators.adoc#combinators[Combinators by task].
 
 [#_utf8]
 == Parser.Utf8
@@ -94,7 +94,13 @@ from these primitives uses `parser.parse_str(source)` or `parser.run_str(source)
 `CSV.decode_str(source, {})` infers a record type from use. For positional
 conversion, build a `CSV.record` parser with `CSV.field` and pass it to
 `CSV.rows_parser({ row })`. Its generic runner returns `ParseError`, preserving
-`InvalidCsv` or `InvalidRow` inside the problem union. See <<csv>>.
+`InvalidCsv` or `InvalidRow` inside the problem union. See xref:csv.adoc#csv[CSV].
+
+== QIF and OFX
+
+Use `QIF.parse_str` for raw sections, then `document.transactions(props)`
+for typed records. `OFX.parse_str` reads a bank or credit-card response.
+Use a decoder to process transactions as they arrive. See xref:qif.adoc#qif[QIF] and xref:ofx.adoc#ofx[OFX].
 
 == HTTP
 
@@ -102,7 +108,7 @@ conversion, build a `CSV.record` parser with `CSV.field` and pass it to
 prefix `parser` constructors. A parsed message offers `message.header(name)`.
 Their decoders emit message heads, body fragments, trailers and boundaries;
 response decoding also takes request methods. The parser operates on bytes and
-performs no network I/O. See <<http>>.
+performs no network I/O. See xref:http.adoc#http[HTTP].
 
 == JsonValue
 
@@ -110,13 +116,24 @@ performs no network I/O. See <<http>>.
 and number spelling. Props select explicit relaxations and resource bounds.
 Use receiver methods such as `get`, `at`, `get_path` and `as_i64` to inspect a
 value. `value.encode(props)` returns validated UTF-8 bytes; `JsonValue.record_decoder`
-and `JsonValue.record_encoder` provide record streams. See <<json>>.
+and `JsonValue.record_encoder` provide record streams. See xref:json.adoc#json[JSON].
 
 == Markdown
 
 `Markdown.parse_str(source, {})` returns blocks directly: every input is valid
 Markdown. `Markdown.parse_inlines` reads inline content. Tree values retain
-links and raw HTML for the application to handle. See <<markdown>>.
+links and raw HTML for the application to handle. See xref:markdown.adoc#markdown[Markdown].
+
+== AsciiDoc
+
+`AsciiDoc.parse_str` reads a document with caller-supplied include sources.
+Use `document.render_html()` for embedded HTML. See xref:asciidoc.adoc#asciidoc[AsciiDoc].
+
+== RocSyntax
+
+Use `RocSyntax.tokenize_str` for highlighting or `RocSyntax.parse_str` to
+inspect syntax and diagnostics. Check the parse status before assuming the
+tree is complete. See xref:roc-syntax.adoc#roc-syntax[Roc source].
 
 == Xml
 
@@ -125,7 +142,9 @@ Use `Xml.Namespaced.parse_str(source, {})` when expanded namespace identities
 matter. Both support `limits: Bounded(readerProps)` for untrusted documents,
 pull readers and chunk decoders. Readers expose `{ location, declaration }`
 through `reader.metadata()`. Namespace-resolved documents provide
-`document.encode(writeProps)`. See <<xml>>.
+`document.encode(writeProps)`. See xref:xml.adoc#xml[XML].
+
+== HTML, SVG and MathML
 
 `Html`, `Svg` and `MathML` return shared `Markup.Source` and `Markup.Tree`
 values. Use `source.position(offset)`, `tree.single_root()` and `tree.text(root)`.
@@ -133,7 +152,7 @@ values. Use `source.position(offset)`, `tree.single_root()` and `tree.text(root)
 vocabulary queries as receiver methods. `Markup.Context` checks authored
 placement; `Html.RepairContext` checks HTML repair semantics. Template plans
 live under `Markup.Template`, expose read-only metadata and bind with
-`plan.bind(values.iter())`. See the markup chapters for those distinct tasks.
+`plan.bind(values.iter())`. See xref:markup.adoc#markup[web markup] for examples.
 
 == Yaml
 
@@ -141,10 +160,10 @@ live under `Markup.Template`, expose read-only metadata and bind with
 decodes directly into records, lists, dictionaries or tuples; optional values
 use `Try(value, [Missing])`. `Yaml.value_parser(props)` offers the same typed
 decoding through generic parser receivers. Native failures, including missing
-required keys, use `InvalidYaml`. See <<yaml>>.
+required keys, use `InvalidYaml`. See xref:yaml.adoc#yaml[YAML].
 
 == Choosing between modules
 
-Use <<choosing-an-approach>> to choose type-directed decoding, a document tree,
-combinators or ordinary string operations. <<conformance>> records each format's
+Use xref:choosing-an-approach.adoc#choosing-an-approach[Choosing how to read your input] to choose type-directed decoding, a document tree,
+combinators or ordinary string operations. xref:conformance.adoc#conformance[Conformance] records each format's
 supported specification and known gaps.

@@ -28,12 +28,20 @@ broken = Yaml.tokenize_str("name: \"unfinished")
 
 invalid_utf8 = Yaml.tokenize_bytes([0xFF, 0x0D, 0x0A])
 
+## Preserve source bytes during recovery.
 expect copy_source(broken) == broken.source
+
+## Report damaged YAML.
 expect !broken.diagnostics.is_empty()
+
+## Preserve invalid UTF-8 and line endings byte for byte.
 expect copy_source(invalid_utf8) == [0xFF, 0x0D, 0x0A]
+
+## Report invalid UTF-8.
 expect !invalid_utf8.diagnostics.is_empty()
 # end::recovery[]
 
+## Recover a complete workflow from the tokens.
 expect copy_source(Yaml.tokenize_str(workflow)) == workflow.to_utf8()
 
 main! = |_args| {

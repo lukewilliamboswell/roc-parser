@@ -11,11 +11,8 @@ endif::[]
 :idprefix: _
 :idseparator: _
 
-This guide shows how to turn a line-based text format into typed Roc values,
-with tests for each part and error messages that name the line at fault. It
-assumes you know the combinators from <<combinator-primer>>.
-
-The running example is an application log with one entry per line:
+Parse one log entry per line and report the line number when an entry
+fails. This example builds on xref:combinator-primer.adoc#combinator-primer[Your first parser].
 
 [source,text]
 ----
@@ -53,7 +50,7 @@ Notes on the choices made here:
   cannot express, such as "hours are below 24", belongs here, so that bad
   values never reach the rest of your program.
 * `level` lists whole words. If two words shared a prefix, the longer one
-  would have to come first; see <<combinators>>.
+  would have to come first; see xref:combinators.adoc#combinators[Combinators by task].
 * `message` takes the rest of the input. That is correct only because
   step 4 hands the parser one line at a time.
 
@@ -133,8 +130,8 @@ If records can span lines, as in a nested or bracketed format, you cannot
 split the input first. Describe the whole input with one parser instead:
 
 * Use `sep_by` or `many` for lists, and `Parser.lazy` for nesting, as in
-  <<combinators>>.
+  xref:combinators.adoc#combinators[Combinators by task].
 * Use `parser.run_str` to read one record at a time when you need
   to know where each record starts.
 * Expect a bad record in the middle to be reported by its own failure,
-  with the original text position in its diagnostic, as described in <<errors>>.
+  with the original text position in its diagnostic, as described in xref:errors.adoc#errors[Report parse errors].

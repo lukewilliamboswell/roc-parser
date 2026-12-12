@@ -11,30 +11,24 @@ endif::[]
 :idprefix: _
 :idseparator: _
 
-This chapter is for readers deciding whether a format parser is accurate
-enough for their input, and for contributors who need to reproduce the
-numbers. For each format it names the specification the parser follows, the
-reference implementation (the _oracle_) its results are compared with, the
-results last measured, and the known gaps.
+Check the format's scope and known differences here. To assess a
+specific checkout, run its reviews with the compiler you plan to use.
 
 == How conformance is checked
 
-Each format has a review script in `scripts/` that feeds a fixed set of inputs
-to a small Roc program (the _probe_) and to a pinned reference implementation,
-normalises both results and compares them. The inputs come from the format's
-official test suite where one exists, plus hand-written cases in
-`scripts/<format>/cases.json`.
+A review runs the same input through a small Roc program (the _probe_)
+and a reference implementation (the _oracle_). It compares normalised
+results. Inputs include specification examples, focused regression cases
+and generated documents. The reviews use different baselines. For example,
+the HTTP baseline records the reason for each expected difference, while
+the Markdown block baseline records failure signatures.
 
-Every case where the library and the oracle disagree on purpose is listed in a
-`known-failures.json` file with its reason. A review fails when a case
-disagrees and is not listed, or when a listed case starts to agree (the list is
-stale). The scripts never update the list themselves.
+An unexpected disagreement fails the review. When a listed case starts
+to agree, review the stale baseline before changing it. Some suites
+provide expected results that take precedence over an oracle's output.
+The report distinguishes these disagreements from parser failures.
 
-Where the oracle is itself wrong, the script records an _oracle disagreement_
-and uses the specification's expected result instead; these cases are reported
-but are not failures.
-
-The <<asciidoc,AsciiDoc parser>> has a separate development harness:
+The xref:asciidoc.adoc#asciidoc[AsciiDoc parser] has a separate development harness:
 `scripts/review_asciidoc.py`. It pins Asciidoctor 2.0.23 and checks independently
 authored semantic assertions, a normalized block-source projection and embedded
 HTML. The local task uses `--require-complete --compare-html`: reference-accepted parser
@@ -73,50 +67,23 @@ sections explain supported behavior and intentional differences.
 [#conformance-reproduce]
 == Reproducing the results
 
-The review scripts need Python 3, the pinned oracles, and a Roc compiler. Set
-`ROC` to the compiler you want to test with. All cross-language comparisons are
-local-only. `blueprint run conformance` installs every oracle into one environment
-and runs the fast reviews. To run them by
-hand, install each oracle into its own virtual environment under
-`.roc-parser-tmp/`, which git ignores:
+Use the development setup in xref:contributing.adoc#contributing[the contributor guide]. Run these checks locally.
+The conformance task creates a Python environment for the pinned
+dependencies and runs the fast reviews by default.
 
 [source,sh]
 ----
-export ROC=/path/to/roc
-python3 -m venv .roc-parser-tmp/venv-yaml
-.roc-parser-tmp/venv-yaml/bin/pip install --no-deps -r scripts/yaml/requirements.txt
-python3 -m venv .roc-parser-tmp/venv-http
-.roc-parser-tmp/venv-http/bin/pip install --no-deps -r scripts/http/requirements.txt
-python3 -m venv .roc-parser-tmp/venv-md
-.roc-parser-tmp/venv-md/bin/pip install --no-deps -r scripts/markdown/requirements.txt
+blueprint run conformance -- --list
+blueprint run conformance
+blueprint run conformance -- http csv
 ----
 
-Then run one command per format. CSV, XML and JSON need only the standard
-library. The XML script downloads the W3C suite on first use and checks its
-SHA-256; the JSON script downloads its five pinned documents the same way
-(`--no-documents` skips them).
-
-[source,sh]
-----
-python3 scripts/review_csv.py
-python3 scripts/review_xml.py check --baseline scripts/xml/known-failures.json
-python3 scripts/review_json.py check --baseline scripts/json/known-failures.json
-.roc-parser-tmp/venv-http/bin/python scripts/review_http.py
-.roc-parser-tmp/venv-md/bin/python scripts/review_markdown.py check
-.roc-parser-tmp/venv-md/bin/python scripts/review_markdown_blocks.py check --baseline scripts/markdown/blocks/known-failures.json
-.roc-parser-tmp/venv-yaml/bin/python scripts/review_yaml.py check --baseline scripts/yaml/known-failures.json
-----
-
-Each script prints a summary, such as the following for HTTP:
-
-[source,text]
-----
-134 cases, 22 known divergences, 0 failures, 0 crashes, 0 stale (h11 0.16.0)
-----
-
-The XML, YAML, JSON and Markdown block scripts also write a JSON report, with
-every case's expected and actual result, under `.roc-parser-tmp/`. The JSON
-script writes `.roc-parser-tmp/json-review/check.json`.
+Run `blueprint run asciidoc`, `blueprint run markup` and
+`blueprint run roc-syntax` for their separate oracles. The XML review
+downloads the W3C suite and the JSON review fetches five pinned documents.
+The scripts verify SHA-256 digests before use. Each script prints a
+summary. Inspect the reports under `.roc-parser-tmp/` for cases that
+failed, crashed or no longer match their baseline.
 
 [#_csv_2]
 == CSV
@@ -134,46 +101,36 @@ Known differences, by design:
 * A blank line is a record with one empty field, as RFC 4180's grammar says.
   Python returns an empty row; the script accounts for this.
 * A byte order mark is not removed; it becomes part of the first field.
-* There is no heading-row support, no other delimiter or quote character, and
-  no whitespace trimming.
+* Raw parsing keeps the header as a record and preserves whitespace.
+  Use `CSV.decode_str` to match columns by header name. The delimiter and
+  quote character are fixed.
 
 [#_http_2]
 == HTTP
 
-The parser follows the message syntax of RFC 9112 and the field syntax of RFC
-9110. It is a message parser: it reads bytes that are already in memory and
-does not manage connections.
+The parser follows RFC 9112 message syntax and RFC 9110 field syntax.
+`scripts/review_http.py` compares acceptance, the start line, fields,
+decoded body and leftover bytes with h11. See
+{src}/scripts/http/known-failures.json[the HTTP baseline] for differences
+in line endings, field syntax, character encoding, chunk extensions and
+message framing.
 
-`scripts/review_http.py` compares the verdict, start line, fields, decoded body
-and leftover bytes with h11. Most of the 22 listed divergences are places where
-RFC 9112 allows a parser to reject something and this one does, as llhttp does
-by default while h11 accepts it: line folding, bare LF line endings, control
-characters in field values, `Transfer-Encoding` in an HTTP/1.0 message, and a
-message with both `Transfer-Encoding` and `Content-Length`. Rejecting these is
-what prevents request smuggling. The others are by design:
-
-* Methods are a closed tag union (`Method`), so methods outside it, and
-  lowercase method names, are rejected.
-* Field values are `Str`, so field values that are not valid UTF-8 are rejected.
-* A `101` response the client did not ask for is returned like any other
-  message; h11 rejects it because it tracks the connection.
-
-Limitations:
-
-* A response with neither `Content-Length` nor `Transfer-Encoding` takes the
-  rest of the input as its body.
-* The parser cannot see the request a response answers, so responses to `HEAD`
-  and 2xx responses to `CONNECT` must have their framing fields removed, or a
-  status that implies no body, before parsing.
+* Method names are case-sensitive. `GET` becomes `Get`, while `get`
+  becomes `Extension("get")`. The parser also accepts other valid method tokens.
+* Field values and reason phrases must be valid UTF-8.
+* The complete-input parser reads an unframed response body to EOF.
+  For `HEAD`, `CONNECT` and protocol switches, use
+  xref:http.adoc#http-streaming[the response decoder] with the corresponding
+  request methods.
 
 [#conformance-json]
 == JSON
 
 The parser follows RFC 8259. By default it is strict and also rejects
-repeated keys; options add relaxations and checks (see <<json-options>>).
+repeated keys; options add relaxations and checks (see xref:json.adoc#json-options[JSON options]).
 
 `scripts/review_json.py` compares the probe with Python's standard `json`
-module, configured so that it models `JsonValue.Options`:
+module, configured so that it models `JsonValue.Props`:
 
 * numbers stay as their text (`parse_int` and `parse_float` return it), so
   values compare exactly;
@@ -189,37 +146,20 @@ module, configured so that it models `JsonValue.Options`:
 Every accepted value is also written compact, with `indent: 2` and with
 `sort_keys: True`, and compared byte for byte with what `json.dumps` writes.
 Rejections are compared as verdicts, and an error's line and column must lie
-inside the input. Each case also checks that `JsonValue.parser_with` agrees
+inside the input. Each case also checks that `JsonValue.parser(props)` agrees
 with `JsonValue.parse_str`.
 
-The inputs are:
+The review covers local cases at and past configured limits,
+https://github.com/nst/JSONTestSuite[JSONTestSuite] and five pinned
+schemas or software bills of materials. The SPDX 3.0.1 schema repeats
+keys with identical values, so the review uses
+`duplicates: CollapseIdentical`.
 
-* 397 hand-written cases in `scripts/json/cases.json`, covering each rule,
-  and each option at and past its boundary;
-* the 318 parsing cases of https://github.com/nst/JSONTestSuite[JSONTestSuite]
-  at revision `1ef36fa01286573e846ac449e8683f8833c5b26a`, vendored with its
-  MIT licence as `scripts/json/suite.json`: 95 that must be accepted, 188
-  that must be rejected, and 35 whose result the suite leaves to the
-  implementation;
-* five real documents, fetched by URL and pinned by SHA-256: the SPDX 3.0.1,
-  SPDX 2.3 and CycloneDX 1.7 JSON schemas, a Syft 1.54.1 SBOM and a Trivy
-  0.76.0 CycloneDX SBOM. The SPDX 3.0.1 schema repeats two keys with equal
-  values, so it is read with `duplicates: CollapseIdentical`.
-
-All 720 cases pass, with no known failures and no oracle disagreements.
-The 35 implementation-defined suite cases are recorded, never counted as
-failures. 10 are accepted: numbers too large or too small for a double,
-whose text is kept. 25 are rejected: 10 lone or malformed surrogate escapes,
-which a Roc `Str` cannot hold (`lone_surrogates: Replace` reads them as
-U+FFFD); 13 inputs that are not UTF-8, such as UTF-16, ISO-8859-1, overlong
-sequences and encoded surrogates; a byte order mark, which `bom: True`
-accepts; and 500 nested arrays, past the default 128-level limit.
-
-Two suite cases are policy deviations. `y_object_duplicated_key` and
-`y_object_duplicated_key_and_value` are valid RFC 8259 text, but strict
-parsing rejects a repeated key on purpose. The review checks them with
-`duplicates: KeepLast`, which is how Python reads them, and lists them under
-`policy_deviations` in its report.
+Read the report's `policy_deviations` before counting disagreements.
+For example, the duplicate-key cases use `duplicates: KeepLast` to match
+Python's default. The review records the suite's implementation-defined
+cases separately. The parser keeps the source spelling of numbers,
+requires UTF-8 and rejects lone surrogates by default.
 
 Limitations: the input must be UTF-8, the relaxations stop well short of
 JSON5. Incremental parsing accepts NDJSON or top-level array records through
@@ -234,32 +174,16 @@ extensions for tables, task list items, strikethrough and extended autolinks.
 It also reads a frontmatter block between `---` lines at the start of a
 document.
 
-Two scripts check it:
-
-* `scripts/review_markdown.py` checks inline parsing against the spec
-  examples (compared as HTML), the GFM extension examples, and hand-written
-  cases compared with cmark-gfm's syntax tree. Of its 399 entries it runs the
-  389 whose expected output consists only of paragraphs, so that block
-  structure cannot affect the result. Its `corpus` mode compares fuzzing
-  inputs with cmark-gfm and asks markdown-it-py 4.0.0, which implements
-  CommonMark 0.31.2, to settle disagreements where cmark-gfm follows an older
-  spec version.
-* `scripts/review_markdown_blocks.py` checks the whole document, every
-  CommonMark spec example plus extra block cases, as a tree.
-
-All 76 known failures of the block check are differences of representation
-or of the oracle, not wrong structure:
-
-* 69 cases contain a soft line break. The library keeps it as `\n` inside the
-  `Text` node, while the comparison expects a space, which is how HTML renders it.
-* 5 cases are bare URLs and email addresses that the library turns into links
-  by the GFM extended autolink rules, which the oracle configuration does not
-  enable.
-* 2 cases (spec examples 28 and 354) are ones where the spec and cmark-gfm,
-  which follows an older spec version, disagree.
-
-The known-failures file does not yet give each entry its reason; the grouping
-above comes from comparing the expected and actual trees.
+* `scripts/review_markdown.py` compares inline parsing with CommonMark
+  and GFM examples, plus hand-written cases checked against cmark-gfm.
+  Its `corpus` mode uses markdown-it-py to resolve disagreements when
+  cmark-gfm follows an older specification.
+* `scripts/review_markdown_blocks.py` compares complete document trees
+  with cmark-gfm. Check the
+  {src}/scripts/markdown/blocks/known-failures.json[block baseline] for
+  soft line breaks, autolinks and specification differences. roc-parser
+  keeps a soft line break as `\n` inside a `Text` node. The reference
+  configuration also omits the GFM extended autolink rules.
 
 Markdown has no syntax errors, so every input produces a document.
 
@@ -279,13 +203,10 @@ W3C conformance cases inside the supported subset: UTF-8 text, XML 1.0, no
   encoding cannot contradict the byte order mark, and the parser does not
   report it.
 
-The 11 oracle disagreements are cases where expat uses older name-character
-tables than the Fifth Edition; the suite's verdict is used.
-
-Limitations: document type declarations and therefore all entities other than
-the five predefined ones are rejected, namespaces are not processed, the input
-must be a `Str` (already decoded), and comments and processing instructions are
-dropped from the tree.
+When expat uses older name-character tables, the review follows the W3C
+suite's verdict. The raw-name tree omits comments and processing
+instructions. See xref:xml.adoc#xml-namespaces[XML namespaces] for namespace resolution and
+xref:xml.adoc#xml-streaming[the chunk decoder] for chunked byte input.
 
 [#conformance-yaml]
 == YAML
@@ -293,41 +214,29 @@ dropped from the tree.
 The parser implements a subset of YAML 1.2 for configuration files and
 frontmatter, and resolves plain scalars with the core schema.
 
-`scripts/review_yaml.py` runs every yaml-test-suite case and the hand-written
-cases, and compares the value with ruamel.yaml's pure-Python parser. Of the
-803 cases:
+The YAML review compares yaml-test-suite examples and local cases with
+ruamel.yaml's pure-Python parser. It follows the suite's expected result
+when the oracle disagrees. The
+{src}/scripts/yaml/known-failures.json[baseline] records valid YAML
+outside the supported subset, including anchors, aliases, tags, complex
+keys, multi-document streams and nesting beyond 100 levels.
 
-* 595 produce the same value or the same rejection as the oracle.
-* 206 are valid YAML that the parser rejects because it uses a feature
-  outside the subset. The largest groups are anchors, aliases and tags (47),
-  multi-document streams (32), multi-line flow collections (29), multi-line
-  quoted scalars (30) and complex mapping keys (19).
-* 2 differ by design because mapping keys are their source text: `true: one`
-  has the key `"true"`, not a Boolean, so `1` and `01` are different keys
-  rather than duplicates.
+Mapping keys keep their source text. For example, `1` and `01` are distinct
+keys. Integers in a `Yaml` tree must fit in `I64`. See xref:yaml.adoc#yaml-unsupported[unsupported YAML features]
+for the full list of restrictions.
 
-Two of the 206 rejections, `limits/flow-depth-100` and `limits/flow-depth-512`,
-come from the 100-level nesting limit, which now also applies to flow
-collections; `scripts/yaml/known-failures.json` records them with that reason.
-The 58 oracle disagreements are cases where ruamel.yaml differs
-from the test suite's expected result; the suite wins.
+== Roc source
 
-Limitations: besides the features above, integers must fit in `I64`, tabs may
-not be used for indentation, and nesting deeper than 100 levels is rejected.
-The {api}Yaml/[Yaml module documentation] describes the subset.
+Compare token spans, acceptance and syntax trees with the pinned Roc
+compiler parser. See xref:roc-syntax.adoc#roc-syntax[Roc source] for the grammar revision, generation
+budgets, recovery checks and replay commands.
 
 == Property testing
 
-Conformance checks compare chosen inputs with an oracle. Alongside them, every
-parser runs under coverage-guided property tests built with `roc-star`, which
-generate inputs, including malformed and pathological ones, and check
-properties such as: the parser never crashes or hangs, rendering a value and
-parsing it again gives the same value, and results agree with a simple model.
-The local review scripts can compare a fuzzing corpus with the oracles. CI runs
-native Roc property campaigns, with smoke runs on pull requests and longer runs
-each night; those campaigns do not invoke the cross-language review scripts.
-<<property-testing,Property testing>> describes the targets and how to run
-them.
+Use xref:property-testing.adoc#property-testing[property testing] to run coverage-guided roc-star properties.
+The generators exercise malformed input, round trips, resource limits
+and agreement with independent models. For a second check, compare the
+saved corpus with a local reference implementation.
 
 == QIF and OFX banking records
 
