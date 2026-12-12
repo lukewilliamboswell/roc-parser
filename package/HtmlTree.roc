@@ -145,6 +145,9 @@ HtmlTree :: [].{
 			$state = { ..$state, mode: context_mode(context.name) }
 		}
 		var $reader = { bytes: source.to_utf8(), pos: 0, diagnostics: Tok.input_diagnostics_from_str(source, props.max_diagnostics) }
+		# Hand only this token's diagnostics to the tokenizer. Sharing the
+		# accumulated list with every token would copy all earlier warnings.
+		var $reader_diagnostics = []
 		var $done = False
 		var $source_regions = []
 		var $authored_tokens = []
@@ -158,13 +161,16 @@ HtmlTree :: [].{
 		while !$done {
 			mode = content_mode($state)
 			foreign = adjusted_namespace_class($state) != HtmlNamespace
+			previous_diagnostics = $reader.diagnostics.len()
+			limits : Tok.Limits
+			limits = { max_attributes: props.max_attributes, max_diagnostics: props.max_diagnostics - $reader_diagnostics.len() }
 			next = if props.strict_foreign_spelling {
-				Tok.next_with_source_names($reader, source, mode, foreign, { max_attributes: props.max_attributes, max_diagnostics: props.max_diagnostics })
+				Tok.next_with_source_names($reader, source, mode, foreign, limits)
 			} else {
 				raw_next = if mode == DataMixed and $reader.pos < $reader.bytes.len() and $reader.bytes.get($reader.pos) != Ok('<') {
-					Tok.next_with_source($reader, source, mode, foreign, { max_attributes: props.max_attributes, max_diagnostics: props.max_diagnostics })
+					Tok.next_with_source($reader, source, mode, foreign, limits)
 				} else {
-					Tok.next_with($reader, mode, foreign, { max_attributes: props.max_attributes, max_diagnostics: props.max_diagnostics })
+					Tok.next_with($reader, mode, foreign, limits)
 				}
 				{ token: raw_next.token, reader: raw_next.reader, limited: raw_next.limited, names: [] }
 			}
@@ -185,13 +191,16 @@ HtmlTree :: [].{
 			}
 			# DataMixed retains every literal NUL and reports UnexpectedNull for it.
 			# A successful character token with no new diagnostics has none.
-			no_nulls = mode == DataMixed and next.reader.diagnostics.len() == $reader.diagnostics.len() and (
+			no_nulls = mode == DataMixed and next.reader.diagnostics.len() == previous_diagnostics and (
 				match next.token.kind {
 					Characters(_) => True
 					_ => False
 				}
 			)
-			$reader = next.reader
+			for diagnostic in next.reader.diagnostics {
+				$reader_diagnostics = $reader_diagnostics.append(diagnostic)
+			}
+			$reader = { ..next.reader, diagnostics: [] }
 			$state = { ..$state, token_no_nulls: no_nulls }
 			match source_token(next.token, $reader.bytes) {
 				Ok(region) => {
@@ -264,7 +273,7 @@ HtmlTree :: [].{
 				at = Parser.Quotation.position(source, next.token.span.start)
 				return Err(InvalidMarkup(Diagnostic.{ problem: LimitExceeded({ resource: Nodes, max: props.max_nodes, observed: AtLeast(props.max_nodes + 1) }), location: LineColumn({ line: at.line, column: at.column }), path: [] }))
 			}
-			if $state.diagnostics_exceeded or $reader.diagnostics.len() + $state.diagnostics.len() > props.max_diagnostics {
+			if $state.diagnostics_exceeded or $reader_diagnostics.len() + $state.diagnostics.len() > props.max_diagnostics {
 				at = Parser.Quotation.position(source, next.token.span.start)
 				return Err(InvalidMarkup(Diagnostic.{ problem: LimitExceeded({ resource: Diagnostics, max: props.max_diagnostics, observed: AtLeast(props.max_diagnostics + 1) }), location: LineColumn({ line: at.line, column: at.column }), path: [] }))
 			}
@@ -288,24 +297,14 @@ HtmlTree :: [].{
 			$state = finish_node($state, id)
 		}
 		var $diagnostics = $state.diagnostics
-		for d in $reader.diagnostics {
+		for d in $reader_diagnostics {
 			if $diagnostics.len() < props.max_diagnostics {
 				$diagnostics = $diagnostics.append(Diagnostic.{ problem: HtmlSyntax(d.code), location: ByteOffset(d.offset), path: [] })
 			}
 		}
-		diagnostics = $diagnostics.map(
-			|d| {
-				match d.location {
-					ByteOffset(offset) => {
-						at = Parser.Quotation.position(source, offset)
-						{ ..d, location: Text({ offset, line: at.line, column: at.column }) }
-					}
-					_ => d
-				}
-			},
-		)
+		diagnostics = MarkupCore.locate_diagnostics(source.to_utf8(), $diagnostics, WithOffset)
 		if props.exact_structure {
-			exact_structure(source, fragment, $state, $authored_tokens, $reader.diagnostics, $authored_repairs, $authored_creation)?
+			exact_structure(source, fragment, $state, $authored_tokens, $reader_diagnostics, $authored_repairs, $authored_creation)?
 		}
 		if props.recovery == Strict and !diagnostics.is_empty() {
 			return Err(InvalidMarkup(diagnostics.first() ?? Diagnostic.{ problem: HtmlSyntax(InvalidHtml), location: LineColumn({ line: 1, column: 1 }), path: [] }))
@@ -3924,6 +3923,16 @@ expect {
 	n.children.len() == 1 and (p.tree.nodes.get(n.children.first()?)?).kind == Text("a  bc") and p.source.partition_valid() and p.diagnostics == [Diagnostic.{ problem: HtmlSyntax(UnexpectedNull), location: Text({ offset: 11, line: 1, column: 12 }), path: [] }]
 }
 expect HtmlTree.parse("<p>a\nb\u(0)c</p>", True, {}, { recovery: Browser, max_diagnostics: 0 }) == Err(InvalidMarkup(Diagnostic.{ problem: LimitExceeded({ resource: Diagnostics, max: 0, observed: AtLeast(0 + 1) }), location: LineColumn({ line: 2, column: 2 }), path: [] }))
+
+# Token diagnostics accumulate across token boundaries. The first excess
+# warning must still point to its exact byte column after a CRLF.
+expect {
+	source = Str.repeat("<br>\u(0)\r\n", 32)
+	within = HtmlTree.parse(source, True, {}, { recovery: Browser, max_diagnostics: 32 })?
+	excess = HtmlTree.parse(source, True, {}, { recovery: Browser, max_diagnostics: 31 })
+	want = List.from_iter((0.U64).to(31)).map(|i| Diagnostic.{ problem: HtmlSyntax(UnexpectedNull), location: Text({ offset: 7 * i + 4, line: i + 1, column: 5 }), path: [] })
+	within.diagnostics == want and excess == Err(InvalidMarkup(Diagnostic.{ problem: LimitExceeded({ resource: Diagnostics, max: 31, observed: AtLeast(32) }), location: LineColumn({ line: 32, column: 5 }), path: [] }))
+}
 
 # Exact authored structure is separate from WHATWG recovery and precedes
 # selectedcontent projection. The default browser tree remains unchanged.

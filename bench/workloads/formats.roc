@@ -108,6 +108,11 @@ target = Star.suite([
 	document("svg nested groups", [32, 64, 128, 256, 512], svg_groups, |text| accepted(Svg.parse_fragment(text, {}))),
 	document("mathml fractions", [64, 128, 256, 512, 1024], mathml_fractions, |text| accepted(MathML.parse_str(text, {}))),
 	document("mathml nested roots", [32, 64, 128, 256, 512], mathml_roots, |text| accepted(MathML.parse_fragment(text, {}))),
+	# Multiple diagnostics in reverse tree order must not rescan the source.
+	document("html warnings", [32, 64, 128, 256, 512], |n| Str.repeat("<unknown thing='x'></unknown>\r\n", n), |text| accepted(Html.parse_fragment(text, { allow_unknown_elements: True, allow_unknown_attributes: True }))),
+	document("html repairs", [32, 64, 128, 256, 512], |n| Str.repeat("<br>\u(0)\n", n), |text| accepted(Html.parse_fragment(text, { recovery: Browser }))),
+	document("svg warnings", [32, 64, 128, 256, 512], |n| Str.repeat("<path custom='a'/>\r\n", n), |text| accepted(Svg.parse_fragment(text, { allow_unknown_attributes: True }))),
+	document("mathml warnings", [32, 64, 128, 256, 512], |n| Str.repeat("<mi custom='b'>x</mi>\n", n), |text| accepted(MathML.parse_fragment(text, { allow_unknown_attributes: True }))),
 	Bench.workload({
 		name: "asciidoc duplicate section ids",
 		cases: [64, 128, 256, 512, 1024],
@@ -293,3 +298,11 @@ expect Xml.parse_str(sample_svg, {}).is_ok()
 expect !Markdown.parse_str(sample_markdown, {}).is_empty()
 expect OFX.parse_str(sample_ofx, {}).is_ok()
 expect QIF.parse_str(sample_qif, {}).is_ok()
+
+expect {
+	html = Html.parse_fragment(Str.repeat("<unknown thing='x'></unknown>\r\n", 16), { allow_unknown_elements: True, allow_unknown_attributes: True })?
+	repaired = Html.parse_fragment(Str.repeat("<br>\u(0)\n", 16), { recovery: Browser })?
+	svg = Svg.parse_fragment(Str.repeat("<path custom='a'/>\r\n", 16), { allow_unknown_attributes: True })?
+	mathml = MathML.parse_fragment(Str.repeat("<mi custom='b'>x</mi>\n", 16), { allow_unknown_attributes: True })?
+	html.parsed.diagnostics.len() == 32 and repaired.parsed.diagnostics.len() == 16 and svg.parsed.diagnostics.len() == 16 and mathml.parsed.diagnostics.len() == 16
+}

@@ -47,8 +47,7 @@ MarkupValidate :: [].{
 								Cloned(copy) => copy.source.start
 								Implied(at) => at
 							}
-							at = (parsed.source).position(offset)
-							$diagnostics = $diagnostics.append(Diagnostic.{ problem: UnknownElement(name.local.release_excess_capacity()), location: LineColumn({ line: at.line, column: at.column }), path: [] })
+							$diagnostics = $diagnostics.append(Diagnostic.{ problem: UnknownElement(name.local.release_excess_capacity()), location: ByteOffset(offset), path: [] })
 						}
 						var $attr_index = 0
 						for attr in node.attributes {
@@ -62,8 +61,7 @@ MarkupValidate :: [].{
 									if $diagnostics.len() >= props.max_diagnostics {
 										return fail(parsed, node, LimitExceeded({ resource: Diagnostics, max: props.max_diagnostics, observed: AtLeast(props.max_diagnostics + 1) }))
 									}
-									at = (parsed.source).position(attr.span.start)
-									$diagnostics = $diagnostics.append(Diagnostic.{ problem: problem, location: LineColumn({ line: at.line, column: at.column }), path: [] })
+									$diagnostics = $diagnostics.append(Diagnostic.{ problem: problem, location: ByteOffset(attr.span.start), path: [] })
 								}
 								if props.check_values and allowed and attr.name.namespace == NoNamespace and !hole_positions.contains((item.index, $attr_index)) {
 									expected_grammar = value_grammar(svg, name.local, attr.name.local)
@@ -89,7 +87,7 @@ MarkupValidate :: [].{
 				_ => {}
 			}
 		}
-		Ok({ parsed: { ..parsed, diagnostics: $diagnostics }, has_html: $has_html })
+		Ok({ parsed: { ..parsed, diagnostics: MarkupCore.locate_diagnostics(parsed.source.bytes, $diagnostics, LineColumnOnly) }, has_html: $has_html })
 	}
 
 	## Reject text holes where a format permits only element/whitespace content.
