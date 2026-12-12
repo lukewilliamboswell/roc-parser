@@ -1,4 +1,4 @@
-## Stable ordering for internal byte offsets, indices and integer keys.
+## Stable radix ordering for byte sequences, offsets and integer keys.
 LinearOrder :: [].{
 
 	## Keep ties in input order. Most parser intervals already arrive in order.
@@ -54,6 +54,74 @@ LinearOrder :: [].{
 		}
 		$result
 	}
+
+	## Stable lexicographic order, including empty keys and embedded zero bytes.
+	## Each partition examines only the next byte of the remaining keys.
+	by_bytes : List(a), (a -> List(U8)) -> List(a)
+	by_bytes = |items, key| {
+		if items.len() < 2 {
+			return items
+		}
+		keys = items.map(key)
+		var $order = items.map_with_index(|_, index| index)
+		var $scratch = List.repeat(0.U64, items.len())
+		var $pending = [{ start: 0.U64, end: items.len(), depth: 0.U64 }]
+		while !$pending.is_empty() {
+			{ start, end, depth } = $pending.last() ?? crash "missing radix range"
+			$pending = $pending.drop_last(1)
+
+			# Stop at the first distinguishing byte. Scanning ahead along
+			# pairs of long keys could revisit their suffixes in later groups.
+			var $shared = depth
+			while True {
+				first = next_digit(bytes_at(keys, $order, start), $shared)
+				var $probe = start + 1
+				while $probe < end and next_digit(bytes_at(keys, $order, $probe), $shared) == first {
+					$probe = $probe + 1
+				}
+				if $probe != end or first == 0 {
+					break
+				}
+				$shared = $shared + 1
+			}
+
+			# Bucket zero ends the key. Bytes 0 through 255 use buckets 1 through 256.
+			var $counts = List.repeat(0.U64, 257)
+			var $cursor = start
+			while $cursor < end {
+				digit = next_digit(bytes_at(keys, $order, $cursor), $shared)
+				$counts = $counts.update(digit, |count| count + 1) ?? crash "invalid byte bucket"
+				$cursor = $cursor + 1
+			}
+			var $positions = List.with_capacity(257)
+			var $base = start
+			for count in $counts {
+				if count > 1 and !$positions.is_empty() {
+					$pending = $pending.append({ start: $base, end: $base + count, depth: $shared + 1 })
+				}
+				$positions = $positions.append($base)
+				$base = $base + count
+			}
+
+			$cursor = start
+			while $cursor < end {
+				original = $order.get($cursor) ?? crash "invalid item index"
+				digit = next_digit(bytes_at(keys, $order, $cursor), $shared)
+				position = $positions.get(digit) ?? crash "invalid byte bucket"
+				$scratch = $scratch.set(position, original) ?? crash "invalid byte offset"
+				$positions = $positions.set(digit, position + 1) ?? crash "invalid byte bucket"
+				$cursor = $cursor + 1
+			}
+			$cursor = start
+			while $cursor < end {
+				sorted = $scratch.get($cursor) ?? crash "invalid byte offset"
+				$order = $order.set($cursor, sorted) ?? crash "invalid item index"
+				$cursor = $cursor + 1
+			}
+		}
+		$order.map(|index| items.get(index) ?? crash "invalid item index")
+	}
+
 }
 
 expect LinearOrder.by_key([], |n| n) == []
@@ -62,4 +130,49 @@ expect {
 	keys = [U64.highest, 256, 1, 0, 65536, 255, 4294967296, 256, 1, 65535, 0, U64.highest]
 	input = keys.map_with_index(|key, index| { key, index })
 	LinearOrder.by_key(input, |item| item.key).map(|item| item.index) == [3, 10, 2, 8, 5, 1, 7, 9, 4, 6, 0, 11]
+}
+
+bytes_at : List(List(U8)), List(U64), U64 -> List(U8)
+bytes_at = |keys, order, position| {
+	index = order.get(position) ?? crash "invalid permutation position"
+	keys.get(index) ?? crash "invalid byte key"
+}
+
+next_digit : List(U8), U64 -> U64
+next_digit = |bytes, depth| match bytes.get(depth) {
+	Err(_) => 0
+	Ok(byte) => byte.to_u64() + 1
+}
+
+expect LinearOrder.by_bytes([], Str.to_utf8) == []
+expect LinearOrder.by_bytes([""], Str.to_utf8) == [""]
+expect {
+	keys = [[255.U8], [0], [0, 255], [0, 0], [], [128], [], [0], [0, 255, 1]]
+	indexed = keys.map_with_index(|key, index| { key, index })
+	LinearOrder.by_bytes(indexed, |item| item.key).map(|item| item.index) == [4, 6, 1, 7, 3, 2, 8, 5, 0]
+}
+
+expect {
+	prefix = List.repeat(19.U8, 16_384)
+	LinearOrder.by_bytes([prefix.append(255), prefix, prefix.append(0), prefix], |bytes| bytes) == [prefix, prefix, prefix.append(0), prefix.append(255)]
+}
+
+# The generation order is lexicographic. Reversing each distinct key pair
+# as a unit keeps duplicate payloads in the expected stable order.
+expect {
+	var $keys = [[]]
+	for first in [0.U8, 1, 127, 128, 254, 255] {
+		$keys = $keys.append([first])
+		for second in [0.U8, 7, 255] {
+			$keys = $keys.append([first, second])
+			for third in [0.U8, 15, 255] {
+				$keys = $keys.append([first, second, third])
+			}
+		}
+	}
+	pairs = |key| [{ key, label: First }, { key, label: Second }]
+	expected = $keys.map(pairs).join()
+	keys = $keys
+	shuffled = keys.map_with_index(|_, index| pairs(keys.get(keys.len() - index - 1) ?? [])).join()
+	LinearOrder.by_bytes(shuffled, |item| item.key) == expected
 }
