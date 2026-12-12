@@ -808,7 +808,12 @@ tip_open : BlockState -> Open
 tip_open = |s| s.stack.get(s.depth - 1) ?? new_open(DocumentBlock, 0)
 
 update_tip : BlockState, (Open -> Open) -> BlockState
-update_tip = |s, f| { ..s, stack: s.stack.update(s.depth - 1, f) ?? s.stack }
+update_tip = |s, f| {
+	# The document is always open. Holding a fallback alias here forces a
+	# copy of the open blocks at every level of a nested quote.
+	updated = s.stack.update(s.depth - 1, f) ?? crash "missing open Markdown block"
+	{ ..s, stack: updated }
+}
 
 push_open : BlockState, Open -> BlockState
 push_open = |s, open_block| {
@@ -819,7 +824,7 @@ push_open = |s, open_block| {
 			_ => parent
 		}
 	open = { ..open_block, nesting }
-	stack = if (s.depth < s.stack.len()) s.stack.set(s.depth, open) ?? s.stack else s.stack.append(open)
+	stack = if (s.depth < s.stack.len()) s.stack.set(s.depth, open) ?? crash "missing Markdown stack slot" else s.stack.append(open)
 	{ ..s, stack, depth: s.depth + 1 }
 }
 

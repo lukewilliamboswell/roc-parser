@@ -1,3 +1,4 @@
+import LinearOrder
 import Parser
 import Diagnostic
 import MarkupCore
@@ -951,15 +952,7 @@ exact_structure = |source, fragment, state, tokens, lexical, repairs, creation| 
 			_ => {}
 		}
 	}
-	texts = $texts.sort_with(
-		|a, b| if a.span.start < b.span.start {
-			Before
-		} else if a.span.start > b.span.start {
-			After
-		} else {
-			Same
-		},
-	)
+	texts = LinearOrder.by_key($texts, |item| item.span.start)
 	var $text_at = 0
 	var $stack = []
 	var $skip_lf = False
