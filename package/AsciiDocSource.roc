@@ -227,7 +227,7 @@ AsciiDocSource :: [].{
 	materialize : Store -> List(Attribute)
 	materialize = |Store(s)| match s.seed_values {
 		Ok(values) => values
-		Err(_) => LinearOrder.by_key(all_entries(s.names, []), |entry| entry.position).map(|entry| { name: entry.name, value: entry.value })
+		Err(_) => LinearOrder.by_key(all_entries(s.names, List.with_capacity(s.count)), |entry| entry.position).map(|entry| { name: entry.name, value: entry.value })
 	}
 
 	## A complete bounded baseline is a value-binding proof, not an order cache.
@@ -787,12 +787,18 @@ final_bindings = |attributes| {
 	var $unique = Dict.empty()
 	var $position = 0.U64
 	for attribute in attributes {
-		$unique = $unique.insert(attribute.name, { name: attribute.name, name_hash: name_hash(attribute.name.to_utf8()), value: attribute.value, position: $position, active: True, run: value_run(attribute.value) })
+		$unique = $unique.insert(attribute.name, $position)
 		$position = $position + 1
 	}
-	hashed = LinearOrder.by_key($unique.to_list().map(|(_, entry)| entry), |entry| entry.name_hash)
+	entries = $unique.to_list().map(
+		|(name, position)| {
+			attribute = attributes.get(position) ?? crash "missing attribute"
+			{ name, name_hash: name_hash(name.to_utf8()), value: attribute.value, position, active: True, run: value_run(attribute.value) }
+		},
+	)
+	hashed = LinearOrder.by_key(entries, |entry| entry.name_hash)
 	var $start = 0.U64
-	var $result = List.with_capacity(hashed.len())
+	var $result = []
 	while $start < hashed.len() {
 		first = hashed.get($start) ?? crash "missing attribute"
 		var $end = $start + 1
@@ -800,8 +806,14 @@ final_bindings = |attributes| {
 			$end = $end + 1
 		}
 		if $end == $start + 1 {
-			$result = $result.append(first)
+			if !$result.is_empty() {
+				$result = $result.append(first)
+			}
 		} else {
+			# Copy the prefix only if a hash collision needs a reordered result.
+			if $result.is_empty() {
+				$result = List.with_capacity(hashed.len()).concat(hashed.take_first($start))
+			}
 			group = hashed.drop_first($start).take_first($end - $start)
 			for entry in LinearOrder.by_bytes(group, |item| item.name.to_utf8()) {
 				$result = $result.append(entry)
@@ -809,7 +821,7 @@ final_bindings = |attributes| {
 		}
 		$start = $end
 	}
-	$result
+	if ($result.is_empty()) hashed else $result
 }
 
 balanced_entries : List(Entry), U64, U64 -> Tree
