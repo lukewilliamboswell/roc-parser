@@ -73,6 +73,7 @@ CommandLine := [].{
 		),
 	)
 	doc_examples = Cli.assert_valid(Cli.finish(Param.str({ name: "filename-substring", help: "Select example filenames.", default: Value("") }), metadata("doc-examples", "Check and run the manual's executable examples.")))
+	scaling = Cli.assert_valid(Cli.finish(Param.str_list({ name: "suite-and-options", help: "combinators, formats, streaming or all. Pass roc-star bench arguments after --." }), metadata("scaling", "Measure how parser costs grow with input size.")))
 	bundle = Cli.assert_valid(
 		Cli.finish(
 			{

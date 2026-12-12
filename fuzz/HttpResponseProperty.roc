@@ -2,9 +2,7 @@ import star.Fuzz
 import HttpCheck
 
 ## Arbitrary text must parse or fail cleanly as a response, and every parsed
-## response must satisfy the invariants in fuzz/HttpCheck.roc. Uses Fuzz.str,
-## encoded identically in roc-fuzz 0.3.0 and 0.4.2, so the reviewed seeds in
-## fuzz/seeds/http-response.json still apply.
+## response must satisfy the invariants in fuzz/HttpCheck.roc.
 test : Str -> Fuzz.Outcome
 test = |input| {
 	HttpCheck.check_response(input.to_utf8())

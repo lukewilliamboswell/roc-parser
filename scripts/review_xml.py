@@ -273,7 +273,7 @@ def corpus(args) -> int:
     target = build(args.roc, args.work_dir, args.target)
     counts, mismatches = Counter(), []
     for path in sorted(args.corpus.iterdir()):
-        shown = subprocess.run([str(target), f"--target={args.target}", "show", str(path)], capture_output=True, text=True, check=False).stdout
+        shown = subprocess.run([str(target), f"--target={args.target}", "show", str(path)], capture_output=True, text=True, check=True).stdout
         match = re.search(r"XML-HEX: ([0-9a-f]*)", shown)
         if not match:
             counts["no_document"] += 1

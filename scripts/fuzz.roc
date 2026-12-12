@@ -42,6 +42,9 @@ run! = |args| {
 		return Err(InvalidArtifactArguments(mode))
 	}
 	chosen = FuzzPlan.select(if (artifact) names.take_first(1) else names, args.ci)?
+	if artifact and chosen.len() != 1 {
+		return Err(ExpectedSingleTarget(mode))
+	}
 	jobs = args.jobs
 	runs = args.runs
 	seconds = args.seconds
@@ -124,13 +127,6 @@ source_identity! = |compiler, root| {
 	for file in Str.from_utf8_lossy(source_files.stdout_bytes).split_on("\u(0)").keep_if(|name| name.ends_with(".roc")) {
 		$source = $source.concat(file.to_utf8()).append(0).concat(Path.read_bytes!(Path.join(root, file))?).append(0)
 	}
-	# roc-star comes from a sibling checkout until it is released, so its
-	# sources and native host libraries (ignored there) enter the identity too.
-	star_root = Path.join(root, "../roc-fuzz")
-	platform_files = Process.run!(["git", "-C", Path.display(star_root), "ls-files", "--cached", "--others", "-z", "platform"], root, [], 30_000)?
-	for file in Str.from_utf8_lossy(platform_files.stdout_bytes).split_on("\u(0)").keep_if(|name| name != "") {
-		$source = $source.concat("../roc-fuzz/${file}".to_utf8()).append(0).concat(Process.digest!(Path.read_bytes!(Path.join(star_root, file))?)?.to_utf8()).append(0)
-	}
 	version = Process.run!([compiler, "version"], root, [], 30_000)?
 	compiler_hash = Process.digest!(Path.read_bytes!(Path.utf8(compiler))?)?
 	Process.digest!($source.concat(version.stdout_bytes).concat(compiler_hash.to_utf8()))
@@ -171,10 +167,11 @@ execute! = |target, mode, args, names, compiler, root, binary, receipt, source_h
 		corpus = prepare!(target, args, root)?
 		timeout = args.timeout ?? target.timeout
 		size = args.max_input_size ?? target.size
-		if target.examples {
-			_ = Process.run!([Path.display(binary), "--target=${target.name}", "check", "--timeout=${timeout.to_str()}"], work, [], 600_000)?
+		# Run declared examples before exploring. The suite owns the example inventory.
+		$options = ["run", Path.display(corpus), "--max-input-size=${size.to_str()}", "--timeout=${timeout.to_str()}", "--memory-limit=${memory.to_str()}", if (mode == "smoke") "--runs=${runs.to_str()}" else "--time=${seconds.to_str()}"]
+		if mode == "smoke" {
+			$options = $options.append("--seed=1")
 		}
-		$options = ["explore", Path.display(corpus), "--max-input-size=${size.to_str()}", "--timeout=${timeout.to_str()}", "--memory-limit=${memory.to_str()}", if (mode == "smoke") "--runs=${runs.to_str()}" else "--time=${seconds.to_str()}"]
 		if target.dictionary != "" {
 			$options = $options.append("--dictionary=${Path.display(Path.join(root, target.dictionary))}")
 		}

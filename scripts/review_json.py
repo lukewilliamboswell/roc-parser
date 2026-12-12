@@ -836,7 +836,7 @@ def corpus(args) -> int:
     counts: Counter = Counter()
     mismatches = []
     for path in sorted(item for item in args.corpus.iterdir() if item.is_file()):
-        shown = subprocess.run([str(target), f"--target={args.target}", "show", str(path)], capture_output=True, text=True, errors="replace", check=False)
+        shown = subprocess.run([str(target), f"--target={args.target}", "show", str(path)], capture_output=True, text=True, errors="replace", check=True)
         try:
             document = parse_show(shown.stdout + "\n" + shown.stderr)
         except ValueError as error:

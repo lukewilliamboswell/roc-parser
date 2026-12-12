@@ -568,8 +568,8 @@ type_declaration = |bytes, out, depth| {
 		block_start = counted.text.len() + 1
 		definition_start = block_start + 2
 		named = put(token(put(counted, ".{ "), "made", IdentifierPattern), " = ")
-		definition = mark(expr_atom(bytes, named, depth), Declaration, definition_start)
-		closed = mark(put(definition, " }"), AssociatedBlock, block_start)
+		declaration = mark(expr_atom(bytes, named, depth), Declaration, definition_start)
+		closed = mark(put(declaration, " }"), AssociatedBlock, block_start)
 		put(mark(closed, TypeDeclaration, start), "\n")
 	}
 }

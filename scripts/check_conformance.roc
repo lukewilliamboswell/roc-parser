@@ -60,7 +60,7 @@ reviews! = |requested| {
 	var $failed = []
 	for review in selected {
 		Stdout.line!("== ${review.name}: ${Str.join_with(review.args, " ")}").map_err(|_| "cannot print review")?
-		ran = Cmd.new(OsStr.from_str(python)).args(review.args.map(OsStr.from_str)).env("PATH", OsStr.from_str("${parent}:${path}")).run!().map_err(|_| "review did not complete: ${review.name}")?
+		ran = Cmd.new(OsStr.from_str(python)).args(review.args.map(OsStr.from_str)).env("PATH", OsStr.from_str("${parent}:${path}")).stdout(Inherit).stderr(Inherit).run!().map_err(|_| "review did not complete: ${review.name}")?
 		if ran.status != Exited(0) {
 			$failed = $failed.append(review.name)
 		}

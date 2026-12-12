@@ -110,12 +110,12 @@ decode = |bytes, pos, depth| {
 		}
 		17 => decode2(bytes, next, depth, |a, b| Alt(a, b))
 		18 => {
-			(items, p) = decode_list(bytes, next, depth)
-			(OneOf(items), p)
+			(branches, p) = decode_list(bytes, next, depth)
+			(OneOf(branches), p)
 		}
 		19 => {
-			(items, p) = decode_list(bytes, next, depth)
-			(StrOneOf(items), p)
+			(branches, p) = decode_list(bytes, next, depth)
+			(StrOneOf(branches), p)
 		}
 		20 => decode1(bytes, next, depth, |a| Many(a))
 		21 => decode1(bytes, next, depth, |a| OneOrMore(a))

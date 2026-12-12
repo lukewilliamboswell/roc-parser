@@ -514,7 +514,7 @@ def crosscheck(args) -> int:
     for path in sorted(Path(args.corpus).iterdir()):
         if not path.is_file():
             continue
-        shown = subprocess.run([str(args.binary), f"--target={args.fuzz_target}", "show", str(path)], capture_output=True, text=True)
+        shown = subprocess.run([str(args.binary), f"--target={args.fuzz_target}", "show", str(path)], capture_output=True, text=True, check=True)
         try:
             case = json.loads(shown.stdout.strip().splitlines()[-1])
         except (ValueError, IndexError):

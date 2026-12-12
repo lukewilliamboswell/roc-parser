@@ -468,7 +468,7 @@ property_target = Fuzz.target_with({
 	test: |bytes| test(generate(bytes)),
 	show: |bytes| {
 		input = generate(bytes)
-		"${if (input.doc) "doc" else "inline"}: ${Str.inspect(input.md)}\n=> ${show(input.expected)}"
+		Json.to_str({ mode: if (input.doc) "doc" else "inline", markdown: input.md, expected: show(input.expected) })
 	},
 })
 

@@ -28,14 +28,28 @@ check! = || {
 	for name in ["FuzzPlan", "LiteralContract", "Vocabulary"] {
 		_ = Process.run!(["roc-stable", "test", "scripts/src/${name}.roc"], ".", [], 60_000)?
 	}
-	for name in ["fuzz", "check_literals", "generate", "test_automation"] {
+	for name in ["fuzz", "scaling", "check_literals", "generate", "test_automation"] {
 		_ = Process.run!(["roc-stable", "check", "scripts/${name}.roc"], ".", [], 60_000)?
 	}
-	_ = Process.run!(["roc-stable", "fmt", "--check", "scripts/fuzz.roc", "scripts/check_literals.roc", "scripts/generate.roc", "scripts/test_automation.roc", "scripts/src"], ".", [], 60_000)?
+	_ = Process.run!(["roc-stable", "fmt", "--check", "scripts/fuzz.roc", "scripts/scaling.roc", "scripts/check_literals.roc", "scripts/generate.roc", "scripts/test_automation.roc", "scripts/src"], ".", [], 60_000)?
+	star_header = "star: platform \"https://github.com/lukewilliamboswell/roc-star/releases/download/0.10.0/HvZo5etN2kJru2755g1baLos2sRtLGWk4YAsX8k6Lokp.tar.zst\""
+	for name in ["bench/roc/alloc.roc", "bench/roc/roc-syntax-alloc.roc", "scripts/roc_syntax/repros/var-join.roc"] {
+		if !Path.read_utf8!(Path.utf8(name))?.contains(star_header) {
+			return Err(UnreviewedPlatform(name))
+		}
+	}
+	for path in Path.list!("bench/workloads")?.keep_if(|item| Path.display(item).ends_with(".roc")) {
+		if !Path.read_utf8!(path)?.contains(star_header) {
+			return Err(UnreviewedPlatform(Path.display(path)))
+		}
+	}
 	declared = Path.list!("fuzz")?.keep_if(|path| Path.display(path).ends_with(".roc"))
 	for path in declared {
 		source = Path.read_utf8!(path)?
 		if source.starts_with("app [target]") {
+			if !source.contains(star_header) {
+				return Err(UnreviewedPlatform(Path.display(path)))
+			}
 			filename = Path.filename(path).map_ok(Path.display) ?? ""
 			name = filename.drop_suffix(".roc")
 			if !FuzzPlan.entries.any(|entry| "${entry.family}Properties" == name) and !FuzzPlan.measurement_only.contains(name) {
@@ -53,9 +67,6 @@ check! = || {
 		source = Path.read_utf8!(path)?
 		if !source.starts_with("app [target]") {
 			return Err(NotATarget(entry.name))
-		}
-		if !source.contains("star: platform \"../../roc-fuzz/platform/main.roc\"") {
-			return Err(UnreviewedFuzzPlatform(entry.name))
 		}
 		stem = Str.join_with(entry.name.split_on("-").map(|part| Str.from_utf8_lossy(part.to_utf8().map_with_index(|byte, index| if (index == 0) byte - 32 else byte))), "")
 		module_name = "${stem}Property"

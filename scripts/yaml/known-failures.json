@@ -1,23 +1,4 @@
 {
-  "metadata": {
-    "roc": "Roc compiler version nightly-2026-11-15-f25da45",
-    "python": "3.13.16 (main, Sep 30 2026, 18:57:20) [Clang 21.1.8 ]",
-    "oracle": "0.18.16",
-    "parser_root": "/private/tmp/roc-parser-streaming-integration",
-    "yaml_sha256": "91fbfb198807d89aa6fa36fb8d1aeea05e7130affb5e0734af9045eaa9507422",
-    "binary_sha256": "38484622603fa2408e4f21519811c5ad6386e8ab8c93a47e560e4289f7d949cb",
-    "suite": {
-      "repository": "https://github.com/yaml/yaml-test-suite",
-      "revision": "6ad3d2c62885d82fc349026c136ef560838fdf3d",
-      "branch": "data",
-      "license": "MIT"
-    },
-    "fuzz": {
-      "url": "https://github.com/lukewilliamboswell/roc-fuzz/releases/download/0.4.2/9weENCAXVZV14WFpwHqP3rpn46EDJWQQknSLpa1Hg5nL.tar.zst",
-      "sha256": "60d45f07a51515f2a49eadcf2163fb9c2801df5341c8b8685f81581010c7dd2c"
-    },
-    "source_revision": "cfe12b19efc0d42df5cbe903a7bf9671b941409a"
-  },
   "failures": {
     "core/multiline-plain": {
       "signature": "2e0969802ffea0a92cf622af30cb41466dda6f4ac4effcb37e6ae969814be4aa",
@@ -95,24 +76,24 @@
       "reason": "Valid YAML outside the supported subset: MultipleDocumentsUnsupported"
     },
     "limits/block-depth-100": {
-      "signature": "f5239516d52e9b582034f68b335b3b588a4c9e64a4701d593400922139b0e1de",
+      "signature": "c7ab0dedd06fda3b49492172ef4b0999979f837a85877c74fabf7fea89b4f435",
       "kind": "valid_rejection",
-      "reason": "Valid YAML outside the supported subset: NestingTooDeep(100)"
+      "reason": "Valid YAML outside the supported subset: LimitExceeded({ max: 100, observed: AtLeast(101), resource: NestingDepth })"
     },
     "limits/block-depth-101": {
-      "signature": "08d6fad4632e29832c8ad16e0093d0a5c14b62bd673178209c98b412446e28e4",
+      "signature": "dceb098131bfcc55897ffcced544abaec1e990ba23b92ea3fc52c18c62e1225b",
       "kind": "valid_rejection",
-      "reason": "Valid YAML outside the supported subset: NestingTooDeep(100)"
+      "reason": "Valid YAML outside the supported subset: LimitExceeded({ max: 100, observed: AtLeast(101), resource: NestingDepth })"
     },
     "limits/flow-depth-100": {
-      "signature": "32f6d2a9843491e30b0694051c837b87ea70026e9d60ce33718cf51cd78b294a",
+      "signature": "4ea7c5c7950f0d776517ee4a3bf47b4dccf1d3175d28538ab1cff0ab11968915",
       "kind": "valid_rejection",
-      "reason": "Valid YAML outside the supported subset: NestingTooDeep(100)"
+      "reason": "Valid YAML outside the supported subset: LimitExceeded({ max: 100, observed: AtLeast(101), resource: NestingDepth })"
     },
     "limits/flow-depth-512": {
-      "signature": "afd9e27c11a9fcacd4e1f229ae434bd21867e15dd03e28a8e966bfcd0e5420bf",
+      "signature": "e12d37a848e8aa5945a51d83215280cd9c93176621fc17296f7aeddc4891da1d",
       "kind": "valid_rejection",
-      "reason": "Valid YAML outside the supported subset: NestingTooDeep(100)"
+      "reason": "Valid YAML outside the supported subset: LimitExceeded({ max: 100, observed: AtLeast(101), resource: NestingDepth })"
     },
     "suite/26DV": {
       "signature": "ee1a86de7aeb9d1949facfb2d1d43b16aa4fc8b9ef5404bc3783175c4a3277d0",
