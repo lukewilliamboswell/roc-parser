@@ -252,7 +252,7 @@ Event : [
 	CloseContainer(U64),
 	ItemTask(Markdown.TaskState),
 	Leaf(Markdown, Span),
-	Definitions(List(ReferenceDefinition)),
+	Definitions(References),
 ]
 
 BlockState : {
@@ -262,14 +262,6 @@ BlockState : {
 	stack : List(Open),
 	depth : U64,
 	line : Parser.Utf8.Bytes,
-	# For each byte offset of the line: the offset of the next byte that is not
-	# a space or tab, and the column of each offset (tab stops of 4). Computed
-	# only for lines that start inside more than `index_depth` open blocks, so
-	# that finding the next non-space character stays constant time however
-	# deeply the containers nest. Otherwise both are empty and `find_nonspace`
-	# scans, which costs at most `index_depth` passes over a run of spaces.
-	next_nonspace : List(U64),
-	columns : List(U64),
 	line_number : U64,
 	offset : U64,
 	column : U64,
@@ -393,8 +385,6 @@ parse_block_lines = |lines| {
 		stack: [new_open(DocumentBlock, 0)],
 		depth: 1,
 		line: [],
-		next_nonspace: [],
-		columns: [],
 		line_number: 0,
 		offset: 0,
 		column: 0,
@@ -415,8 +405,7 @@ parse_block_lines = |lines| {
 		# The previous line's result is gone by now, so the leaf's lines are
 		# not shared and grow in place.
 		$leaf = if ($reset) $added else $leaf.concat($added)
-		index = if ($state.depth > index_depth) index_line(line) else { next_nonspace: [], columns: [] }
-		result = process_line({ ..$state, line, next_nonspace: index.next_nonspace, columns: index.columns, line_number: $state.line_number + 1, leaf_lines: $leaf, leaf_reset: False, leaf_added: [], events: [] })
+		result = process_line({ ..$state, line, line_number: $state.line_number + 1, leaf_lines: $leaf, leaf_reset: False, leaf_added: [], events: [] })
 		$events = $events.concat(result.events)
 		$reset = result.leaf_reset
 		$added = result.leaf_added
@@ -463,9 +452,16 @@ process_line = |initial| {
 	var $index = 1
 	var $matching = True
 	var $consumed = False
+	# Container matches advance monotonically. Reuse the end of a whitespace
+	# run until a marker takes us past it, even across partly consumed tabs.
+	var $next_nonspace = find_nonspace($s)
 	while $matching and $index < $s.depth {
 		open = $s.stack.get($index) ?? new_open(DocumentBlock, 0)
-		match continue_block($s, open, $index) {
+		if $s.offset > $next_nonspace.pos {
+			$next_nonspace = find_nonspace($s)
+		}
+		ns = { ..$next_nonspace, indent: $next_nonspace.column - $s.column }
+		match continue_block($s, open, $index, ns) {
 			Matched(next) => {
 				$s = next
 				$container = $index
@@ -563,57 +559,23 @@ process_line = |initial| {
 	}
 }
 
-index_line : Parser.Utf8.Bytes -> { next_nonspace : List(U64), columns : List(U64) }
-index_line = |line| {
-	len = line.len()
-	var $columns = List.with_capacity(len + 1)
-	var $column = 0
-	for byte in line {
-		$columns = $columns.append($column)
-		$column = if (byte == '\t') $column + (4 - ($column % 4)) else $column + 1
-	}
-	$columns = $columns.append($column)
-
-	var $next = List.repeat(len, len + 1)
-	var $index = len
-	while $index > 0 {
-		$index = $index - 1
-		if is_space_or_tab(line.get($index) ?? 'x') {
-			$next = List.set($next, $index, $next.get($index + 1) ?? len) ?? $next
-		} else {
-			$next = List.set($next, $index, $index) ?? $next
-		}
-	}
-	{ next_nonspace: $next, columns: $columns }
-}
-
 ## The first character from the current offset that is not a space or tab. A
 ## partly consumed tab at the offset counts only its remaining columns.
 find_nonspace : BlockState -> Nonspace
 find_nonspace = |s| {
 	len = s.line.len()
-	if s.next_nonspace.is_empty() {
-		pos = if (s.offset >= len) len else Parser.Utf8.skip_class(s.line, s.offset, line_spaces)
-		# The column after the skipped spaces and tabs. A partly consumed tab
-		# at the offset ends at the same tab stop as a whole one would.
-		var $column = s.column
-		var $index = s.offset
-		while $index < pos {
-			$column = if (byte_at(s.line, $index) == '\t') $column + (4 - ($column % 4)) else $column + 1
-			$index = $index + 1
-		}
-		column = $column
-		{ pos, column, indent: column - s.column, blank: pos >= len }
-	} else {
-		pos = if (s.offset >= len) len else s.next_nonspace.get(s.offset) ?? len
-		column = s.columns.get(pos) ?? s.column
-		{ pos, column, indent: if (column > s.column) column - s.column else 0, blank: pos >= len }
+	pos = if (s.offset >= len) len else Parser.Utf8.skip_class(s.line, s.offset, line_spaces)
+	# The column after the skipped spaces and tabs. A partly consumed tab
+	# at the offset ends at the same tab stop as a whole one would.
+	var $column = s.column
+	var $index = s.offset
+	while $index < pos {
+		$column = if (byte_at(s.line, $index) == '\t') $column + (4 - ($column % 4)) else $column + 1
+		$index = $index + 1
 	}
+	column = $column
+	{ pos, column, indent: column - s.column, blank: pos >= len }
 }
-
-## Lines inside more open blocks than this get a precomputed whitespace index.
-index_depth : U64
-index_depth = 8
 
 line_spaces : Parser.Utf8.ByteClass
 line_spaces = Parser.Utf8.ByteClass.from_bytes([' ', '\t'])
@@ -662,10 +624,8 @@ has_children = |s, index, open| {
 	open.has_children or index + 1 < s.depth
 }
 
-continue_block : BlockState, Open, U64 -> Continuation
-continue_block = |s, open, index| {
-	ns = find_nonspace(s)
-
+continue_block : BlockState, Open, U64, Nonspace -> Continuation
+continue_block = |s, open, index, ns| {
 	match open.kind {
 		QuoteBlock =>
 			if ns.indent <= 3 and (s.line.get(ns.pos) ?? 0) == '>' {
@@ -923,7 +883,7 @@ finish_leaf = |open, lines| {
 	span = { start: open.start, end: open.last }
 	match open.kind {
 		ParagraphBlock => {
-			extracted = extract_reference_definitions(join_with_newlines(lines), [])
+			extracted = extract_reference_definitions(join_with_newlines(lines))
 			content = trim_end_spaces(extracted.rest)
 			definitions = if (extracted.refs.is_empty()) [] else [Definitions(extracted.refs)]
 			if (content.is_empty()) definitions else definitions.append(Leaf(Paragraph(placeholder(content)), span))
@@ -978,7 +938,10 @@ build_blocks = |events, start| {
 		match event {
 			Leaf(block, span) => {
 				$blocks = $blocks.append(block)
-				$built = $built.append(BuiltBlock(block, span))
+				# Only containers need child spans and item metadata.
+				if start > 0 {
+					$built = $built.append(BuiltBlock(block, span))
+				}
 				$index = $index + 1
 			}
 
@@ -1015,7 +978,9 @@ build_blocks = |events, start| {
 
 					_ => {}
 				}
-				$built = $built.append(child)
+				if start > 0 {
+					$built = $built.append(child)
+				}
 				$index = inner.index + 1
 			}
 
@@ -1064,22 +1029,38 @@ built_item = |built| {
 	}
 }
 
-## The target of every defined label; the first definition of a label wins.
-## Links look labels up here, so the cost of resolving them does not grow
-## with the number of definitions.
+## The first occurrence of a label wins, within and across paragraphs.
+register_reference : References, Str, Markdown.LinkTarget -> References
+register_reference = |refs, label, target| {
+	if (refs.contains(label)) refs else refs.insert(label, target)
+}
+
+## Reuse a single paragraph's index directly. When several paragraphs
+## supply definitions, reserve space once for their combined entries.
 collect_definitions : List(Event) -> References
 collect_definitions = |events| {
+	count = events.fold(
+		0,
+		|n, event| match event {
+			Definitions(found) => n + found.len()
+			_ => n
+		},
+	)
+	if count == 0 {
+		return Dict.empty()
+	}
 	var $refs = Dict.empty()
 	for event in events {
 		match event {
 			Definitions(found) => {
-				for def in found {
-					if !$refs.contains(def.label) {
-						$refs = $refs.insert(def.label, def.target)
-					}
+				if found.len() == count {
+					return found
 				}
+				if $refs.is_empty() {
+					$refs = Dict.with_capacity(count)
+				}
+				$refs = found.fold($refs, register_reference)
 			}
-
 			_ => {}
 		}
 	}
@@ -1088,6 +1069,10 @@ collect_definitions = |events| {
 
 join_with_newlines : List(Parser.Utf8.Bytes) -> Parser.Utf8.Bytes
 join_with_newlines = |lines| {
+	match lines {
+		[line] => return line
+		_ => {}
+	}
 	var $out = List.with_capacity(lines.fold(0, |sum, line| sum + line.len() + 1))
 	for line in lines {
 		if !$out.is_empty() {
@@ -1144,7 +1129,7 @@ try_block_starts = |s, container, ns| {
 			Ok(level) => {
 				closed = close_unmatched(s)
 				paragraph = tip_open(closed)
-				extracted = extract_reference_definitions(join_with_newlines(tip_lines(closed)), [])
+				extracted = extract_reference_definitions(join_with_newlines(tip_lines(closed)))
 				definitions = if (extracted.refs.is_empty()) [] else [Definitions(extracted.refs)]
 				if !extracted.rest.is_empty() {
 					heading = Heading({ level, content: placeholder(trim_end_spaces(extracted.rest)) })
@@ -1671,21 +1656,16 @@ parse_alignment_cell = |cell| {
 
 ## --- Link reference definitions (CommonMark 4.7) ----------------------------
 
-## Remove the link reference definitions that begin a paragraph's raw content,
-## registering each (the first definition of a label wins).
-extract_reference_definitions : Parser.Utf8.Bytes, List(ReferenceDefinition) -> { rest : Parser.Utf8.Bytes, refs : List(ReferenceDefinition) }
-extract_reference_definitions = |content, refs| {
+## Remove the link reference definitions that begin a paragraph's raw content.
+extract_reference_definitions : Parser.Utf8.Bytes -> { rest : Parser.Utf8.Bytes, refs : References }
+extract_reference_definitions = |content| {
 	var $rest = content
-	var $refs = refs
-	var $labels = Set.from_list(refs.map(|ref| ref.label))
+	var $refs = Dict.empty()
 	var $scanning = True
 	while $scanning {
 		match parse_reference_definition($rest) {
 			Ok(found) => {
-				if !$labels.contains(found.def.label) {
-					$refs = $refs.append(found.def)
-					$labels = $labels.insert(found.def.label)
-				}
+				$refs = register_reference($refs, found.def.label, found.def.target)
 				$rest = drop_n($rest, found.consumed)
 			}
 
@@ -1842,6 +1822,9 @@ parse_inlines_with_refs = |refs, input| {
 ## whitespace.
 prepare_inline_input : List(U8) -> List(U8)
 prepare_inline_input = |input| {
+	if !is_line_space(byte_at(input, 0)) and !has_any(input, line_end_or_nul) {
+		return trim_trailing_whitespace(input)
+	}
 	len = input.len()
 	var $out = List.with_capacity(len)
 	var $pos = 0
@@ -1918,13 +1901,76 @@ is_cmark_space = |byte| byte == ' ' or byte == '\t' or byte == '\n' or byte == '
 byte_at : List(U8), U64 -> U8
 byte_at = |bytes, index| bytes.get(index) ?? 0
 
+## Text without a possible closer needs no delimiter or bracket stack.
+## Zero means a single text node. Otherwise estimate a marker and its
+## adjacent text per run. Skip code contents and cap the estimate for dense
+## punctuation, as many markers can belong to a single link or HTML node.
+inline_capacity : List(U8), References, Dict(U64, U64) -> U64
+inline_capacity = |input, refs, ticks| {
+	var $plain = True
+	var $items = 1
+	var $pos = find_special_byte(input, 0)
+	while $pos < input.len() {
+		byte = byte_at(input, $pos)
+		if byte == '*' or byte == '_' or byte == '~' {
+			end = skip_byte_run(input, $pos, byte)
+			if $plain {
+				match scan_delimiter_run(input, $pos, end, byte) {
+					Ok(d) if d.can_close => {
+						$plain = False
+					}
+					_ => {}
+				}
+			}
+			$items = $items + 2
+			$pos = end
+		} else if byte == '`' {
+			$plain = False
+			end = skip_byte_run(input, $pos, byte)
+			match ticks.get($pos) {
+				Ok(close) => {
+					$items = $items + 2
+					$pos = close + (end - $pos)
+				}
+				Err(_) => {
+					$pos = end
+				}
+			}
+		} else {
+			if byte == '[' {
+				$items = $items + 1
+			} else if byte == ']' {
+				if byte_at(input, $pos + 1) == '(' {
+					$items = $items + 1
+					$plain = False
+				} else if !refs.is_empty() {
+					$plain = False
+				}
+			} else if byte != '!' {
+				$plain = False
+			}
+			$pos = $pos + 1
+		}
+		$pos = find_special_byte(input, $pos)
+	}
+	if ($plain) 0 else min_u64($items, 8 + input.len() // 4)
+}
+
 ## The main inline scanner.
 scan_inlines : List(U8), References -> List(Markdown.Inline)
 scan_inlines = |input, refs| {
 	len = input.len()
+	if len == 0 {
+		return []
+	}
 	ticks = backtick_runs(input)
+	capacity = inline_capacity(input, refs, ticks)
+	if capacity == 0 {
+		nodes = [Text(bytes_to_str(input))]
+		return if (has_any(input, at_sign)) autolink_emails_in(nodes) else nodes
+	}
 	var $pos = 0
-	var $items = []
+	var $items = List.with_capacity(capacity)
 	var $text = []
 	var $brackets = []
 	var $bracket_pushes = 0
@@ -2387,8 +2433,12 @@ raise_bracket_depth = |brackets, depth| {
 ## greatest depth among them; `$depths` runs parallel to `$out`.
 process_emphasis : List(InlineItem), U64 -> { nodes : List(Markdown.Inline), depth : U64 }
 process_emphasis = |items, cap| {
-	var $out = []
-	var $depths = []
+	match items {
+		[Chars(bytes)] => return { nodes: [Text(bytes_to_str(bytes))], depth: 0 }
+		_ => {}
+	}
+	var $out = List.with_capacity(items.len())
+	var $depths = List.with_capacity(items.len())
 	# Openers before this index of `$out` enclose a pair found too deep, so
 	# they are too deep as well (the ranges only grow).
 	var $deep_end = 0
@@ -2483,7 +2533,29 @@ process_emphasis = |items, cap| {
 			}
 		}
 	}
-	{ nodes: merge_text_nodes(fill_placeholders($out, $stack)), depth: max_depth($depths) }
+	nodes = fill_placeholders($out, $stack)
+	{ nodes: if (needs_text_merge(nodes)) merge_text_nodes(nodes) else nodes, depth: max_depth($depths) }
+}
+
+## A completed list can be returned unchanged unless text needs joining.
+## Child slices still need copying before their parent buffer is reused.
+needs_text_merge : List(Markdown.Inline) -> Bool
+needs_text_merge = |nodes| {
+	var $previous_text = False
+	for node in nodes {
+		match node {
+			Text(text) => {
+				if $previous_text or text.is_empty() {
+					return True
+				}
+				$previous_text = True
+			}
+			_ => {
+				$previous_text = False
+			}
+		}
+	}
+	False
 }
 
 max_depth : List(U64) -> U64
@@ -2576,7 +2648,7 @@ backtick_runs = |input| {
 		$index = Parser.Utf8.find_any(input, end, backtick)
 	}
 	var $next = Dict.empty()
-	var $pairs = Dict.empty()
+	var $pairs = Dict.with_capacity($runs.len())
 	var $remaining = $runs.len()
 	while $remaining > 0 {
 		$remaining = $remaining - 1
@@ -3729,11 +3801,15 @@ normalize_reference_label : Parser.Utf8.Bytes -> Str
 normalize_reference_label = |label| {
 	source = bytes_to_str(label)
 	folded =
-		match Case.fold(source, Case.full, Case.unlimited_limits) {
-			Ok(result) => Case.result_text(result)
-			Err(_) => source
+		if label.all(|byte| byte < 128) {
+			source.with_ascii_lowercased()
+		} else {
+			match Case.fold(source, Case.full, Case.unlimited_limits) {
+				Ok(result) => Case.result_text(result)
+				Err(_) => source
+			}
 		}
-	var $out = []
+	var $out = List.with_capacity(folded.count_utf8_bytes())
 	var $pending_space = False
 	for byte in folded.to_utf8() {
 		if is_cmark_space(byte) {
@@ -4084,6 +4160,12 @@ expect {
 		]
 }
 
+# Case folding and whitespace normalization agree for ASCII and Unicode
+# spellings. The first definition wins within and across paragraphs.
+expect Markdown.parse_str("[Straße  A]: /first\n[STRASSE A]: /second\n\n[strasse\tA]: /third\n\n[strasse a]", {}) == [
+	Paragraph([Link({ label: [Text("strasse a")], target: { href: "/first", title: Err(Missing) } })]),
+]
+
 # Unresolved references remain literal text.
 expect {
 	actual = Markdown.parse_str("Read [Roc][missing].", {})
@@ -4199,6 +4281,14 @@ expect {
 				],
 			}),
 		]
+}
+
+# Partially consumed tabs end at the same column as spaces, including when
+# a blockquote marker starts a new run of indentation.
+expect {
+	tabs = "- a\n  - b\n\t> - c\n\t>   - d\n\t>\t\te"
+	spaces = "- a\n  - b\n    > - c\n    >   - d\n    >       e"
+	Markdown.parse_str(tabs, {}) == Markdown.parse_str(spaces, {})
 }
 
 # Tilde fenced code blocks parse with info strings.
