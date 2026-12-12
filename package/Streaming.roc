@@ -87,6 +87,8 @@ Streaming :: [].{
 
 	## Configure a pure state machine without reading input.
 	DecoderProps(state, item, problem) := { initial_state : state, step : state, Bytes, InputEnd -> Step(state, item, [..problem]), errors : RecoveryProps ?? {} }
+
+	## Build a decoder without requesting any input.
 	decoder : DecoderProps(state, item, problem) -> Decoder(state, item, problem)
 	decoder = |props| Decoder.{ inner: props.initial_state, advance: props.step, handling: props.errors }
 
@@ -126,6 +128,8 @@ Streaming :: [].{
 
 	## Configure record encoding and completion without pulling input.
 	EncoderProps(state, item, problem) := { initial_state : state, encode : state, item -> Try({ state : state, bytes : Bytes }, [..problem]), finish : state -> Try(Bytes, [..problem]), chunk_bytes : U64 ?? 65_536 }
+
+	## Build an encoder that calls the finish callback after the last item.
 	encoder : EncoderProps(state, item, problem) -> Encoder(state, item, problem)
 	encoder = |props| Encoder.{ inner: props.initial_state, encode: props.encode, finish: props.finish, chunk_bytes: props.chunk_bytes }
 

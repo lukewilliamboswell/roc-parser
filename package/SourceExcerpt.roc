@@ -1,8 +1,13 @@
 ## Owned, bounded original bytes for diagnostics. No source allocation is retained.
 SourceExcerpt := { bytes : List(U8), total_bytes : U64 }.{
+
+	## Compare the retained bytes and original byte count.
 	is_eq : _
+
+	## Hash the retained bytes and original byte count.
 	to_hash : _
 
+	## Copy up to 40 bytes without retaining the input allocation.
 	from_bytes : List(U8) -> SourceExcerpt
 	from_bytes = |source| {
 		maximum = 40

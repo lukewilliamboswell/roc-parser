@@ -1,195 +1,126 @@
-// Defined by index.adoc; repeated so the chapter renders on its own, as it
-// does when browsed on GitHub.
-ifndef::src[]
-:repo: https://github.com/lukewilliamboswell/roc-parser
-:src: {repo}/blob/main
-endif::[]
-:roc-automation: https://github.com/lukewilliamboswell/roc-automation/blob/2b0ffc9c556f465759ca81055bb819c7e15624eb
-
 [#maintaining]
 = Compiler, releases, settings and security reports
 :idprefix: _
 :idseparator: _
 
-This chapter is for maintainers with write access to the repository. It covers
-which Roc compiler the repository uses, how a release is cut and what it
-publishes, the repository settings the workflows rely on, and how security
-reports are handled. It assumes <<contributing>>.
-
-roc-parser follows the
-https://github.com/lukewilliamboswell/roc-automation[roc-automation] model for
-Roc packages, with the deviations listed in <<maintaining-deviations>>. The
-model's manual, at the revision this repository uses, explains the reasons
-behind each rule:
-{roc-automation}/docs/workflows.adoc[the three workflows],
-{roc-automation}/docs/optional-workflows.adoc[optional workflows] and
-{roc-automation}/docs/settings.adoc[repository settings].
+Use this guide to select a compiler, update tooling and publish a release.
+For the local development setup, see
+xref:contributing.adoc#contributing[Contributing to roc-parser].
 
 [#maintaining-compiler]
 == Compiler and nightly
 
-Roc has no stable release yet, and roc-parser does not pin a nightly. Every
-workflow resolves the latest release of
-https://github.com/roc-lang/nightlies[roc-lang/nightlies] once per run and
-passes that tag to roc-automation's `setup-roc-nightly`. The installer checks
-the compiler archive against the size and SHA-256 published for that release.
-Every job uses the compiler selected for its run:
+The package, examples and fuzz targets use the compiler on `PATH` as `roc`.
+`compiler.yml` resolves one nightly for each CI, release or scheduled fuzz
+run. The shared `setup-roc-nightly` action verifies the archive size and
+SHA-256 on each runner.
 
-* `ci.yml` tests the working tree on the latest nightly. A pull request can
-  therefore fail because a new nightly arrived, with no fault in the change.
-  Compare with the latest run on `main` and the latest `nightly.yml` run before
-  treating such a failure as a regression in the pull request, and fix the
-  package for the new compiler in its own pull request.
-  When automatic resolution selects `nightly-2026-11-27-f79ae91`, CI runs
-  all checks on `nightly-2026-11-25-d5a4f1e` because f79ae91 crashes when
-  building the XML and raw AsciiDoc fuzz suites. Explicit requests still use
-  their named compiler. The fallback applies only to f79ae91 so automatic
-  resolution picks up newer nightlies as soon as they publish.
-* `release.yml` builds and tests a release with the latest nightly, and the
-  release notes name it under "Compilers".
-* `fuzz.yml` runs native Roc campaigns on the latest nightly and records its
-  version. Cross-language correctness and performance comparisons are local-only.
+Automatic selection follows the latest
+https://github.com/roc-lang/nightlies/releases[Roc nightly] with two exceptions.
+The December 11 and 12, 2026 nightlies report duplicate definitions in
+`basic-cli` and `unicode`, so `roc check` exits with status 2. When either
+is latest, CI uses `nightly-2026-12-09-43f9ac8`. Explicit selections always
+take precedence. Remove the exception when a newer nightly passes the
+package and example checks.
 
-There is no compiler pin file and no automated update controller: the
-compiler moves by itself every day, and nothing else in the repository changes
-because of it. Package modules and maintained applications follow that compiler;
-orchestration scripts use the fixed tooling compiler described below.
-
-[WARNING]
-====
-Do not weaken a test, gate a fuzz target or re-record a conformance baseline to
-make a new nightly pass. A changed result after a compiler update is a bug in
-the compiler or in the package, and needs a fix or an upstream issue.
-====
+When a compiler update breaks CI, compare the failed job with `main` and
+the published-release compatibility run. Reproduce the failure with the
+exact compiler and minimise the input. Fix the package or report the
+compiler bug upstream. Keep the failing property or test.
 
 === Nightly compatibility
 
-`nightly.yml` calls roc-automation's shared
-{roc-automation}/docs/nightly-compatibility.adoc[nightly compatibility]
-workflow every day at 13:17 UTC. It downloads the examples archive of the latest
-final release, checks, builds and runs every case of its `spec.json` on the
-latest nightly on Linux x86-64 and macOS arm64, and keeps one tracking issue: opened by the first failure,
-commented on by later ones, closed by the next pass. A failure means the
-published release needs a patch release that works with the new compiler.
+Every day at 13:17 UTC, `nightly.yml` calls the
+https://lukewilliamboswell.github.io/roc-automation/nightly-compatibility.html[shared compatibility workflow].
+It checks the latest final release's examples archive on the latest nightly,
+including nightlies excluded from development CI. It checks, builds and
+runs the recorded cases on Linux x86-64 and macOS arm64. A tracking issue
+records failures until the next successful run.
 
-A run can be dispatched by hand with a `nightly-tag` and a `release-tag` to
-reproduce a past combination; such a run never opens or closes the issue.
-
-=== The tools that do not move
-
-These change only through a pull request a maintainer reviews:
-
-* *roc-automation.* Every roc-automation action and reusable workflow is used at
-  the reviewed revision `2b0ffc9c556f465759ca81055bb819c7e15624eb`
-  and `scripts/tests/test_repository_policy.py` fails if a
-  workflow names another. Dependabot proposes new revisions; move every
-  reference together, and update the Actions allowlist in
-  <<maintaining-settings>> with them.
-* *Blueprint.* `Blueprint.roc` names its roc-blueprint release, 0.15.0-rc.1, by its
-  platform URL, and `actions/setup-blueprint` installs the binary of that
-  release after checking its SHA-256. To upgrade, follow
-  {roc-automation}/docs/maintenance.adoc[Manual maintenance tasks].
-* *Blueprint.lock.* `blueprint update` refreshes it: the nixpkgs revision that
-  supplies optional local Ruby, Go, Rust and Python reference runtimes, and the digests
-  of Zig 0.17.0,
-  which builds the RocSyntax oracle. The benchmark environment takes tools from
-  Nix, so the update needs Nix. Review the new digests and download hosts it
-  prints, and commit the lock alone.
-* *Oracles.* Each conformance oracle is pinned by its requirements file or
-  checksum under `scripts/`, and the RocSyntax oracle by the compiler commit in
-  `scripts/roc_syntax/build_oracle.py`.
+Reproduce a past result by passing `nightly-tag` and `release-tag` to the
+manual dispatch. An explicit pair leaves the tracking issue unchanged.
 
 [#maintaining-deviations]
 == Repository tooling
 
-The check, package, bundle, documentation-example and release drivers are
-executable Roc scripts under `scripts/`, run with the fixed `roc-stable`
-compiler fetched by Blueprint. Routine validation uses compilation caches and
-explicit dev builds; instrumented fuzz binaries use the default LLVM build mode.
-Cache bypasses require a concrete reason and a removal condition.
-Package commands use the separate `roc` on
-`PATH`. The released `release-package` utility from tools-0.10.1 builds the
-bundle, examples archive, API archive and notes, and tests archived examples
-against the exact bundle. The shared release workflow composes it with the
-manual and the bundle's SBOM. These local commands publish nothing.
-Independent Python, Ruby and Zig oracle harnesses compare parser behavior.
-`scripts/automation-policy.json` lists every runtime exception and each probe
-or compiler fixture that must use the floating nightly. The policy check rejects
-unlisted files, stale exceptions, tooling pin drift and workflow pin drift.
-The shared working-tree and archive checks both use `tests/spec.json`.
-Their pinned validator retains uncached example builds as an independent
-source/bundle verification boundary. This exception ends when reviewed shared
-tooling supports cached checks with each receipt bound to that input identity.
+Blueprint verifies the tools in `Blueprint.lock` before use. Run
+`blueprint run check -- scripts` after a tooling change to exercise the
+policy checks, harness tests and source inventory.
 
-The manual builds as HTML and PDF with `roc-docs` from tools-0.10.1. Blueprint
-fetches the native binary and checks its digest against `Blueprint.lock`. Use
-the documentation commands in <<contributing>> to reproduce the build.
+[cols="1,3",options="header"]
+|===
+|Tool |How to update it
+|roc-automation
+|Review the new https://lukewilliamboswell.github.io/roc-automation/workflows.html[workflows] and actions. Move all references and the revision in `scripts/tests/test_repository_policy.py` together. Review the Actions allowlist.
+|Blueprint
+|Follow https://lukewilliamboswell.github.io/roc-automation/maintenance.html[the upgrade procedure]. Use the release in `Blueprint.roc` for both the CLI and `blueprint-sbom`. Run `blueprint check`.
+|Roc scripts
+|Set the `roc-stable` recipe and executable script headers to the same compiler release. Check `roc-stable deps scripts/check_all.roc` for transitive bundles and include their URLs in `RocPackages`.
+|Shared utilities
+|Update the `roc-policy`, `roc-docs` and `release-package` recipes. Refresh just these entries with `blueprint update roc-policy roc-docs release-package`. Review URLs, digests, sizes and download hosts before committing the lock.
+|Local comparisons
+|Use Nix for a full lock update. Review the reference toolchains and the Zig binary for the RocSyntax oracle. Keep oracle versions and checksums beside the corresponding harnesses under `scripts/`.
+|===
 
-Write upcoming release changes in `docs/releases/unreleased.adoc`; rename that
-file to the chosen version when preparing its release record.
+Both the working-tree and archive checks use `tests/spec.json`. The
+shared validator builds examples without caching to verify the working
+tree and downloaded bundle independently. Retire this exception when
+the validator can bind each cached result to the exact source or bundle.
+
+When adding a task or supplier, update `scripts/release/dependencies.json`.
+Identify every package dependency and give a reason for excluding a tool
+from the source inventory. Record new compiler probes and independent
+harnesses in `scripts/automation-policy.json`.
 
 [#maintaining-release]
 == Release a new version
 
-Releases follow semantic versioning: a release that changes the result of a
-public function on any input, or removes or changes a public signature, is a
-major release.
-
 [#_before_you_start_2]
 === Before you start
 
-. Confirm that `main` is green: `CI`, and the `Release` dry run of the last
-  pull request.
-. Choose the version with `roc bump`, which compares the public API with the
-  latest release and says how far the version must move:
+. Check CI on `main` and the release dry run of the last pull request.
+. Compare the public API against the latest final release. Replace
+  `VERSION` and `HASH` with the values from that release.
 +
 [source,sh]
 ----
-roc bump --old https://github.com/lukewilliamboswell/roc-parser/releases/download/<latest>/<hash>.tar.zst package/main.roc
+roc bump --old https://github.com/lukewilliamboswell/roc-parser/releases/download/VERSION/HASH.tar.zst package/main.roc
 ----
 +
-The shared release gate accepts a requested major greater than the latest
-final major before API extraction: every possible API change fits that bump.
-For a same-major release, it runs `roc bump --expect <version>` and stops if
-the comparison fails or understates the change. Compilation, the full package
-checks and exact release-candidate tests remain required for every release.
-Validation allows 75 minutes so the full checks complete before assembly.
-. Write the release notes as `docs/releases/<version>.adoc`, usually by renaming
-  `docs/releases/unreleased.adoc`, and link them from
-  `docs/releases/index.adoc`. Put the upgrade impact first. Show how to depend on
-  the release with the placeholder `+{package-url}+`, which the workflow
-  replaces with the bundle's URL; notes that do not use it are refused. Use
-  headings, paragraphs, lists, `[source]` blocks, simple tables and links: the
-  notes become the GitHub release description as Markdown, and other markup is
-  refused.
-. Merge the notes through a normal pull request. Its `Release` dry run renders
-  the notes of the highest version under `docs/releases/`, which are these.
+Review behaviour changes separately, including changes to accepted input
+and error tags. The shared version check accepts a new major version or an
+unchanged bundle without extracting the API. Otherwise it checks the chosen
+version with `roc bump --expect`.
+. Copy `docs/releases/template.adoc` to `docs/releases/<version>.adoc`.
+  Incorporate the changes in `docs/releases/unreleased.adoc`, remove author
+  prompts and link the new record from `docs/releases/index.adoc`.
+  Keep the `+{package-url}+` placeholder for the workflow to replace.
+. Merge the notes through a pull request. Its dry run renders the highest
+  numbered record as Markdown for the GitHub release description.
 
 === Run the release
 
 [WARNING]
 ====
-A published release is permanent: the bundle URL is content-addressed and
-users pin it in their `app` headers. Check the version number before you
-start the workflow; a mistake needs a new release, not an edit.
+Check the version before dispatch. Users pin the content-addressed URL in
+their `app` headers. Published releases are immutable, so a correction
+requires another release.
 ====
 
 Run the `Release` workflow
-({src}/.github/workflows/release.yml[`release.yml`]) from the Actions tab on
-`main`, with `version` set to the new version, for example `2.1.0`, or
-`2.1.0-rc.4` for a release candidate. Leave `nightly-tag` empty to resolve the
-latest compiler, or name an exact nightly to reproduce reviewed compiler
-evidence. The reusable CI job runs the native package checks, mocked harness
-tests and Roc-only smoke workloads before release assembly. It passes the validated compiler identity to
-the build, candidate tests and documentation jobs. The pinned roc-automation
-`release-package.yml` workflow validates the version, builds
-the package and tests the unchanged release candidate. It owns SBOM validation,
-attestations and publication. Its publishing jobs run no repository code.
+(https://github.com/lukewilliamboswell/roc-parser/blob/main/.github/workflows/release.yml[`release.yml`]) from the Actions tab on
+`main`, with `version` set to the new version, for example `7.1.0` or
+`7.1.0-rc.1` for a release candidate. Leave `nightly-tag` empty to resolve the
+default compiler, or name an exact nightly to reproduce a prior run.
+The dispatch runs `blueprint run check` before assembly. The shared workflow
+then validates the version, builds the package and tests the resulting
+archives with the same compiler. Its publishing jobs verify attestations
+and assets without running repository code.
 
 The `sbom-composition` task accounts for package source files and the reviewed
 Unicode inputs in `scripts/release/dependencies.json`. It checks archive
-members against checkout SHA-256 digests; the shared tools validate the graph
-and bind the sidecars to the actual bundle.
+members against checkout SHA-256 digests. The shared tools validate the
+graph and bind the software bill of materials (SBOM) to the bundle.
 
 Every pull request runs the shared release workflow with `0.0.1-dryrun` and
 publishes nothing. A separate read-only job builds the manual and unmodified
@@ -207,14 +138,13 @@ release deploys that site to GitHub Pages.
 
 | `roc-parser-examples-<version>.zip`
 | The examples, with their `parser` dependency pinned to the bundle's URL and
-  nothing else changed, a README, and `spec.json`: what each example prints,
-  from `tests/spec.json`, in the form roc-automation's nightly
-  compatibility runner reads.
+  nothing else changed, a README and `spec.json` with the expected
+  results from `tests/spec.json`.
 
 | `roc-parser-docs-<version>.zip`
 | The unmodified `roc docs` API reference, under the version directory.
-  The manual is a separate PDF asset; GitHub Pages serves the manual and API
-  reference together for the latest final release.
+  GitHub Pages serves the manual and API reference together for the latest
+  final release.
 
 | `roc-parser-<version>.pdf`
 | The manual as one PDF.
@@ -234,68 +164,66 @@ release deploys that site to GitHub Pages.
 
 GitHub stores build-provenance attestations for the release assets.
 
-Nothing in the repository changes after a release. The examples in
-`examples/` always use the package source (`parser: "../package/main.roc"`);
-only the archive attached to the release points them at its URL.
-
 === After the release
 
-. Check the release page: the notes, with the bundle URL and the compilers, and
-  every asset above.
-. Verify the provenance of the bundle you downloaded:
+. Check that the release page includes each asset, the package URL and the
+  compiler versions.
+. Verify the downloaded bundle. Replace `HASH` with the bundle's filename
+  stem.
 +
 [source,bash]
 ----
-gh attestation verify <hash>.tar.zst --repo lukewilliamboswell/roc-parser
+gh attestation verify HASH.tar.zst --repo lukewilliamboswell/roc-parser
 
 # Download the attestation for offline use.
-gh attestation download <hash>.tar.zst --repo lukewilliamboswell/roc-parser
+gh attestation download HASH.tar.zst --repo lukewilliamboswell/roc-parser
 ----
 . For a final release, open the published manual and API reference and check
   that they show the new version, and dispatch `Nightly compatibility` to test
   the new release on the latest nightly.
 
 If publication stops part way, follow
-{roc-automation}/docs/workflows.adoc#recover-an-interrupted-publication[Recover an interrupted publication].
-Never publish a draft by hand or replace an asset; changed bytes are a new
-version.
+https://lukewilliamboswell.github.io/roc-automation/workflows.html#recover-an-interrupted-publication[Recover an interrupted publication].
+Never publish a draft by hand or replace an asset.
 
 [#maintaining-settings]
 == Repository settings
 
-The workflows rely on these settings, which a maintainer applies on GitHub;
-roc-automation's `check-settings` task, run from a checkout of roc-automation,
-reports which are in place:
+Run this read-only check from a checkout of roc-automation with a GitHub
+admin login. Investigate any settings GitHub reports as unknown.
 
-* *Required status checks.* The `CI` ruleset on `main` requires `check` and
-  `codeql`, plus `Release / Build and test the source`,
-  `Release / Test the release candidate` and `Build the documentation site`
-  from the release dry run.
-* *The `release` environment* is limited to `main` by name ("Selected branches
-  and tags", with `main` alone), rather than "Protected branches only".
-* *A tag ruleset* targets all tags and restricts updates and deletions, so that
-  a version tag can never move.
-* *"Allow GitHub Actions to create and approve pull requests"* is off. No
-  workflow opens a pull request.
-* *Actions permissions* allow this owner's actions and reusable workflows,
-  GitHub-authored actions and the configured external exceptions. GitHub requires
-  action SHA pins; the repository policy also checks full SHA pins for reusable
-  workflows. Review the immutable shared sources when updating those pins.
+[source,sh]
+----
+blueprint run check-settings -- lukewilliamboswell/roc-parser
+----
+
+Protect `main` with signed commits, pull requests and status checks on the
+up-to-date branch. Require `check`, `codeql`,
+`Release / Build and test the source`, `Release / Test the release candidate`
+and `Build the documentation site`. The candidate check covers all test
+runners in the shared workflow. Confirm each check appears on a pull request
+when updating workflow dependencies.
+
+Restrict the `release` and `github-pages` environments to the selected
+branch `main`. Enable immutable releases and block tag updates and deletions.
+Publish Pages through GitHub Actions.
+
+Keep the default workflow token read-only. Disable creation and approval
+of pull requests by workflows. Require action SHA pins and review the
+allowed actions and reusable workflows against
+https://lukewilliamboswell.github.io/roc-automation/settings.html[the shared repository settings].
 
 == Security reports
 
-The policy is in {src}/SECURITY.md[`SECURITY.md`]: security fixes are made
-for `main` and the latest release, and reports arrive privately through GitHub
-private vulnerability reporting, never in public issues.
-
-When a report arrives:
+Follow https://github.com/lukewilliamboswell/roc-parser/blob/main/SECURITY.md[the security policy] for `main` and the latest
+release. Keep GitHub private vulnerability reporting enabled.
 
 . Acknowledge it within 7 calendar days and give an initial assessment within
   14.
 . Reproduce it with the reporter's input. If it is a crash, hang or excessive
   resource use, add the input to the matching fuzz target's seeds or the
   module's tests in the private fix branch, as described in
-  <<property-testing>>.
+  xref:property-testing.adoc#property-testing[Property testing].
 . Prepare the fix in the private security advisory's temporary fork, and agree
   a disclosure date with the reporter. The target is coordinated disclosure
   within 90 days.

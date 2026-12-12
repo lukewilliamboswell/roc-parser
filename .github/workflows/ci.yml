@@ -38,6 +38,7 @@ jobs:
   check:
     name: check
     needs: nightly
+    if: always() && !cancelled()
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -45,6 +46,9 @@ jobs:
     outputs:
       nightly: ${{ steps.compiler.outputs.tag }}
     steps:
+      - env:
+          SELECTED: ${{ needs.nightly.outputs.tag }}
+        run: test -n "$SELECTED"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false

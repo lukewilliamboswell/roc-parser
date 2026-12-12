@@ -18,6 +18,8 @@ SvgPath := { commands : List(SvgPath.Command) }.{
 
 	## A classified grammar error and its byte offset.
 	Error : Diagnostic(Problem)
+
+	## Pass `{}` to use the SVG path grammar.
 	Props := {}
 
 	## Parse a complete SVG path, accepting empty path data.
