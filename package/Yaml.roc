@@ -58,10 +58,10 @@ Yaml := [
 	## Numeric destination used when an authored value cannot fit.
 	NumericType : [U8, I8, U16, I16, U32, I32, U64, I64, U128, I128, F32, F64, Dec]
 
-	## Syntax, supported-subset, limit, or decoding failure. Payloads retain
-	## authored values, offending bytes, and configured numeric limits.
+	## The bounded resource reported by a nesting limit failure.
 	Resource : [NestingDepth]
 
+	## The rejected syntax, unsupported feature, limit or typed decoding failure.
 	Problem : [TypeMismatch({ expected : Expected, actual : Actual }), ExpectedNull, TagPayloadUnsupported, UnknownTag(Str), UnknownKey(Str), WrongSequenceLength({ expected : U64, actual : U64 }), UndecodableValue, MissingRequiredField(Str), LegacyBoolean(Str), ExpectedValue, TabIndentation, IndentedRoot, TrailingContent, UnexpectedEnd, InvalidCharacter(Diagnostic.Excerpt), LimitExceeded({ resource : Resource, max : U64, observed : Diagnostic.Observed }), UnexpectedIndentation, DuplicateKey(Str), MultilinePlainScalarUnsupported, UnexpectedSequenceIndentation, InvalidBlockHeader, DuplicateChompingIndicator, DuplicateIndentIndicator, UnsupportedBlockHeader, OverindentedLeadingEmptyLines, BlockScalarPlacement, ReferencesUnsupported, DirectivesUnsupported, ComplexKeysUnsupported, InvalidScalarStart(U8), IndicatorBeforeWhitespace, UnexpectedMappingValue, IntegerOutOfRange({ value : Str, target : NumericType }), NumberOutOfRange({ value : Str, target : NumericType }), ExpectedFlowEntry, EmptyKey, InvalidKeyStart(U8), UnclosedQuote(U8), TrailingQuotedContent(U8), UndoubledQuote, InvalidEscape(Str), UnclosedEscape, InvalidHexEscape(U64), SurrogateEscape(U32), InvalidUnicodeEscape(U32), CollectionOnDocumentStart, MultipleDocumentsUnsupported, EmptyFlowItem, UnexpectedClosingBracket, UnexpectedClosingBrace, UnclosedFlowQuote, UnclosedNestedFlowCollection, UnclosedFlowCollection]
 
 	## One-based location; columns count UTF-8 bytes from the line start.
@@ -180,6 +180,9 @@ Yaml := [
 	## A typed YAML quotation. Access the decoded application value with `.value`.
 	Decoded(a) : YamlDecoded(a)
 
+	## Choose syntax alone or additional lint checks. Defaults to syntax alone.
+	Props := { validation : [SyntaxOnly, Checked(Lints)] ?? SyntaxOnly }
+
 	## Parse one YAML configuration document from a string.
 	##
 	## Empty input produces `Null`. Invalid input returns `InvalidYaml` with a
@@ -188,8 +191,6 @@ Yaml := [
 	## ```roc
 	## expect Yaml.parse_str("draft: false", {}) == Ok(Mapping([{ key: "draft", value: Bool(False) }]))
 	## ```
-	Props := { validation : [SyntaxOnly, Checked(Lints)] ?? SyntaxOnly }
-
 	parse_str : Str, Props -> Try(Yaml, [InvalidYaml(Error)])
 	parse_str = |input, props| {
 		node = match props.validation {
@@ -435,6 +436,7 @@ Yaml := [
 		)
 	}
 
+	## Choose field naming and handling of unknown keys. Defaults to snake case and skipping unknown keys.
 	DecodeProps := { keys : [SnakeCase, KebabCase, CamelCase] ?? SnakeCase, unknown_keys : [Skip, Reject] ?? Skip }
 
 	## Names the requirement that a type can be decoded from YAML, so a

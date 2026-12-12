@@ -779,6 +779,86 @@
       "input": "task:generate",
       "component": "",
       "reason": "Regenerates reviewed markup vocabulary tables before release. The generated package source is individually included and verified by SHA-256; the generator and its tooling dependencies are excluded."
+    },
+    {
+      "input": "program:roc-policy:aarch64-darwin",
+      "component": "",
+      "reason": "Checks repository sources during development. The source bundle contains no policy tool."
+    },
+    {
+      "input": "program:roc-policy:x86_64-linux",
+      "component": "",
+      "reason": "Checks repository sources during development. The source bundle contains no policy tool."
+    },
+    {
+      "input": "task:policy",
+      "component": "",
+      "reason": "Contributor source policy check. Only the package source ships."
+    },
+    {
+      "input": "task:scaling",
+      "component": "",
+      "reason": "Local performance checks compile the benchmark suite separately from the source bundle."
+    },
+    {
+      "input": "build-source:roc-6ZUwqYhCS8PU9Mo6MF7oV82ET2o7KYb57CLKDq4cq4sS",
+      "component": "",
+      "reason": "Only tests and development tools import http. It is absent from the package dependency graph."
+    },
+    {
+      "input": "roc-package:6ZUwqYhCS8PU9Mo6MF7oV82ET2o7KYb57CLKDq4cq4sS",
+      "component": "",
+      "reason": "Only tests and development tools import http. It is absent from the package dependency graph."
+    },
+    {
+      "input": "build-source:roc-BioPdu7WjVhTB2j1HaomKMi8htxsuwqwr79GbXY5nAUf",
+      "component": "",
+      "reason": "Only tests and development tools import roc-ansi. It is absent from the package dependency graph."
+    },
+    {
+      "input": "roc-package:BioPdu7WjVhTB2j1HaomKMi8htxsuwqwr79GbXY5nAUf",
+      "component": "",
+      "reason": "Only tests and development tools import roc-ansi. It is absent from the package dependency graph."
+    },
+    {
+      "input": "build-source:roc-7YfABZPwJAXtLBY2vm8FqMyGAtNxncCJ65HdNKHFGNnE",
+      "component": "",
+      "reason": "Only tests and development tools import path. It is absent from the package dependency graph."
+    },
+    {
+      "input": "roc-package:7YfABZPwJAXtLBY2vm8FqMyGAtNxncCJ65HdNKHFGNnE",
+      "component": "",
+      "reason": "Only tests and development tools import path. It is absent from the package dependency graph."
+    },
+    {
+      "input": "build-source:roc-HvZo5etN2kJru2755g1baLos2sRtLGWk4YAsX8k6Lokp",
+      "component": "",
+      "reason": "Only tests and development tools import roc-star. It is absent from the package dependency graph."
+    },
+    {
+      "input": "roc-package:HvZo5etN2kJru2755g1baLos2sRtLGWk4YAsX8k6Lokp",
+      "component": "",
+      "reason": "Only tests and development tools import roc-star. It is absent from the package dependency graph."
+    },
+    {
+      "input": "build-source:roc-3vAUWAXKSUvBxELd63BG4FjmGjgrJoHscu2GVFQTHhu",
+      "component": "",
+      "reason": "Only tests and development tools import rocsat. It is absent from the package dependency graph."
+    },
+    {
+      "input": "roc-package:3vAUWAXKSUvBxELd63BG4FjmGjgrJoHscu2GVFQTHhu",
+      "component": "",
+      "reason": "Only tests and development tools import rocsat. It is absent from the package dependency graph."
+    },
+    {
+      "input": "build-source:roc-AJfFMmhvmbgn7THAF1E1sofC3dZaVWPFmVV7GH8Bc7k7",
+      "component": "unicode",
+      "reason": "The library imports the same Unicode package that Blueprint prepares for local runs."
+    },
+    {
+      "input": "roc-package:AJfFMmhvmbgn7THAF1E1sofC3dZaVWPFmVV7GH8Bc7k7",
+      "component": "unicode",
+      "reason": "The library imports the same Unicode package that Blueprint prepares for local runs."
     }
   ]
 }

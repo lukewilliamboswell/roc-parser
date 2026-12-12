@@ -469,25 +469,65 @@ Parser(input, a, p) :: { fun : input -> ParserStep(input, a, p) }.{
 
 	## Structured failures shared by every format.
 	Diagnostic(problem) : DiagnosticCore(problem)
+
+	## An input or byte offset, one-based text coordinates, or the reason coordinates are unavailable.
 	Location : DiagnosticCore.Location
+
+	## A source name, record, field, index or key on the path to a failure.
 	PathSegment : DiagnosticCore.PathSegment
+
+	## Why a failure has no source position.
 	UnavailableReason : DiagnosticCore.UnavailableReason
+
+	## A resource count that is exact or a lower bound when scanning stopped early.
 	Observed : DiagnosticCore.Observed
+
+	## A bounded copy of offending source bytes and their original length.
 	Excerpt : DiagnosticCore.Excerpt
+
+	## Choose whether to stop, skip or report invalid records and how many rejections to allow.
 	RecoveryProps : Streaming.RecoveryProps
+
+	## Whether the decoder may receive more bytes after this chunk.
 	InputEnd : Streaming.InputEnd
+
+	## A decoder transition. The consumed count refers only to bytes in the supplied chunk.
 	Step(state, item, problem) : Streaming.Step(state, item, problem)
+
+	## A configured incremental reader for pure iterators or effectful streams.
 	Decoder(state, item, problem) : Streaming.Decoder(state, item, problem)
+
+	## A configured writer that emits bounded byte chunks.
 	Encoder(state, item, problem) : Streaming.Encoder(state, item, problem)
+
+	## A decoded value, a recoverable rejection or the report after validation at EOF.
 	ReadEvent(item, problem) : Streaming.ReadEvent(item, problem)
+
+	## A terminal format, recovery or decoder protocol failure.
 	ReadError(problem) : Streaming.ReadError(problem)
+
+	## A decoder's byte accounting, progress or end-of-input violation.
 	ProtocolProblem : Streaming.ProtocolProblem
+
+	## The rejection count, configured limit and underlying error when recovery stops.
 	RecoveryProblem(problem) : Streaming.RecoveryProblem(problem)
+
+	## The requested output chunk size was below the permitted minimum.
 	ChunkSizeProblem : Streaming.ChunkSizeProblem
+
+	## Counts of emitted items and rejected records at successful completion.
 	Report : Streaming.Report
+
+	## Byte encodings supported by record readers and writers.
 	TextEncoding : Streaming.TextEncoding
+
+	## The offending byte index and UTF-8 or Windows-1252 decoding problem.
 	EncodingError : Streaming.EncodingError
+
+	## Initial state, step function and optional recovery policy for a custom decoder.
 	DecoderProps(state, item, problem) : Streaming.DecoderProps(state, item, problem)
+
+	## Initial state, encode and finish callbacks, and the output chunk size in bytes.
 	EncoderProps(state, item, problem) : Streaming.EncoderProps(state, item, problem)
 
 	## Configure a custom incremental reader using named state, step and recovery props.

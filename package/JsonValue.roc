@@ -176,6 +176,8 @@ JsonValue := [
 
 	## Framing and recovery configuration for JSON record sources.
 	RecordProps : JsonStream.Props
+
+	## Configure output framing, key order, record size and chunk size. Framing defaults to NDJSON.
 	RecordWriteProps : JsonStream.WriteProps
 
 	## Read NDJSON records or top-level array items through the shared decoder.

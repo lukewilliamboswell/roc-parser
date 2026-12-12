@@ -61,11 +61,13 @@ Markdown := [
 		from_quote = |source| Markdown.validate({ source: source }).map_ok(|blocks| { blocks: blocks }).map_err(|InvalidMarkdown(error)| markdown_quotation_error(error))
 	}
 
-	## Parse Markdown once, rejecting implicit code-fence closures when enabled.
-	## This stricter check does not change CommonMark's permissive parse API.
+	## A lint failure in an otherwise parseable Markdown document.
 	Problem : [UnclosedFence]
+
+	## The opening line of an unclosed fence and the supplied source name.
 	Error : Diagnostic(Problem)
 
+	## Parse the document and reject unclosed code fences when the lint is enabled.
 	validate : ValidationProps -> Try(List(Markdown), [InvalidMarkdown(Error)])
 	validate = |props| {
 		parsed = parse_document_metadata(props.source.to_utf8())
@@ -99,6 +101,9 @@ Markdown := [
 	## Hash a Markdown syntax tree, so that it can be a `Dict` key or `Set` element.
 	to_hash : _
 
+	## Pass `{}` for the standard Markdown block grammar.
+	Props := {}
+
 	## Parse a whole Markdown document into its blocks.
 	##
 	## Every input is a document, so this never fails. A leading frontmatter
@@ -110,8 +115,6 @@ Markdown := [
 	##     Paragraph([Text("Some "), Emphasis([Text("text")]), Text(".")]),
 	## ]
 	## ```
-	Props := {}
-
 	parse_str : Str, Props -> List(Markdown)
 	parse_str = |text, _props| parse_document(text.to_utf8())
 

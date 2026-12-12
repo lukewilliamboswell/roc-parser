@@ -11,9 +11,13 @@ QIF := { events : List(QIF.Event) }.{
 	## Exact original-byte location of a record or diagnostic.
 	Location : { offset : U64, line : U64, column : U64 }
 
-	## A located syntax, encoding, limit or decoding failure.
+	## Record, line, context or field count subject to a reader limit.
 	Resource : [RecordBytes, LineBytes, ContextBytes, Fields]
+
+	## An invalid field, record, encoding, section transition or resource use.
 	Problem : [LimitExceeded({ resource : Resource, max : U64, observed : Diagnostic.Observed }), IncompleteInput, MissingRecordTerminator, UnsupportedSection(Str), DuplicateCoreField, MissingField(U8), InvalidDate({ value : Diagnostic.Excerpt, order : DateOrder }), InvalidAmount(Diagnostic.Excerpt), InvalidSplitAmount, MissingSplitCategory, InvalidHeader(Str), InvalidField(Field), UnrepresentableCharacter(TextEncoding), InvalidChunkSize, ContextMismatch({ expected : { section : Str, account : Str }, actual : { section : Str, account : Str } }), NulCharacter, HeaderBeforeTerminator, MissingSection, InvalidFieldCode(U8), InvalidEncoding({ encoding : TextEncoding, error : Streaming.EncodingError })]
+
+	## The QIF problem with its location and logical path when available.
 	Error : Diagnostic(Problem)
 
 	## Supported byte encodings. ASCII input is valid UTF-8.

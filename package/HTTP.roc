@@ -89,7 +89,11 @@ HTTP :: [].{
 		headers : List(Header),
 		body : List(U8),
 	}.{
+
+		## Compare every request field, including header order and spelling.
 		is_eq : _
+
+		## Hash the request using the same fields as equality.
 		to_hash : _
 
 		## Parse exactly one complete HTTP message, rejecting trailing bytes.
@@ -137,7 +141,11 @@ HTTP :: [].{
 		headers : List(Header),
 		body : List(U8),
 	}.{
+
+		## Compare every response field, including the reason phrase and header order.
 		is_eq : _
+
+		## Hash the response using the same fields as equality.
 		to_hash : _
 
 		## Parse exactly one complete HTTP message, rejecting trailing bytes.
@@ -170,6 +178,8 @@ HTTP :: [].{
 
 		## Associate responses with methods; informational responses retain one.
 		DecoderProps := { methods : Iter(HTTP.Method), reader : HTTP.ReadLimits ?? {}, errors : Streaming.RecoveryProps ?? {} }
+
+		## Read response events using the corresponding request methods for framing.
 		decoder : DecoderProps -> Streaming.Decoder(IncrementalState, HTTP.Event, [InvalidHttp(HTTP.Error)])
 		decoder = |props| {
 			reader = HTTP.ReadProps.{ max_head_bytes: props.reader.max_head_bytes, max_line_bytes: props.reader.max_line_bytes, max_headers: props.reader.max_headers, max_trailer_bytes: props.reader.max_trailer_bytes, max_trailers: props.reader.max_trailers, max_body_chunk_bytes: props.reader.max_body_chunk_bytes, errors: props.errors }
@@ -178,20 +188,20 @@ HTTP :: [].{
 
 	}
 
-	## Why a message was rejected: `problem` identifies the broken rule and
-	## `location: ByteOffset(offset)` identifies its original byte position.
-	##
-	## Problems with the message as a whole, such as a missing `Host` field,
-	## are at offset 0, the start of the message.
+	## The head, line, trailer or field count that reached its configured limit.
 	Resource : [HeadBytes, TrailerBytes, LineBytes, Headers, Trailers]
+
+	## The framing, syntax, lint or resource rule that rejected the message.
 	Problem : [LimitExceeded({ resource : Resource, max : U64, observed : Diagnostic.Observed }), DuplicateHost, MissingHost, CrWithoutLf, LfWithoutCr, MissingCrlf, MissingTarget, InvalidTarget, InvalidMethod, MissingMethod, InvalidVersion, InvalidStatusWidth, InvalidStatus, InvalidReasonCharacter, InvalidReasonEncoding, MissingStatus, InvalidFieldEncoding, ObsoleteFolding, WhitespaceBeforeColon, InvalidFieldCharacter, InvalidFieldName, TransferEncodingHttp10, ContentLengthOverflow, ConflictingFraming, UnsupportedTransferCoding, ConflictingContentLength, InvalidContentLength, IncompleteBody, IncompleteChunk, MissingChunkCrlf, InvalidChunkSize, ChunkSizeOverflow, WhitespaceAfterChunkSize, MissingExtensionName, InvalidExtension, MissingExtensionValue, InvalidQuotedPair, InvalidQuotedCharacter, UnclosedQuote, TrailingContent, RepeatedContentLength, RepeatedContentLengthValues, InvalidBodyChunkSize, SourceClosed, IncompleteSection, MissingRequestMethod, ForbiddenTrailer]
+
+	## The failed rule and its original byte position. Message-wide failures point to the start.
 	Error : Diagnostic(Problem)
 
 	## Bounds for incremental readers. Body fragments never exceed
 	## `max_body_chunk_bytes`; heads and trailer sections have independent bounds.
-	## Limits shared by request and response event readers.
 	ReadLimits := { max_head_bytes : U64 ?? default_max_head_bytes, max_line_bytes : U64 ?? default_max_line_bytes, max_headers : U64 ?? default_max_headers, max_trailer_bytes : U64 ?? default_max_trailer_bytes, max_trailers : U64 ?? default_max_trailers, max_body_chunk_bytes : U64 ?? default_max_body_chunk_bytes }
 
+	## Set request reader limits and the policy for handling rejected records.
 	ReadProps := { max_head_bytes : U64 ?? default_max_head_bytes, max_line_bytes : U64 ?? default_max_line_bytes, max_headers : U64 ?? default_max_headers, max_trailer_bytes : U64 ?? default_max_trailer_bytes, max_trailers : U64 ?? default_max_trailers, max_body_chunk_bytes : U64 ?? default_max_body_chunk_bytes, errors : Streaming.RecoveryProps ?? {} }
 
 	## A request head, emitted before any body bytes.
