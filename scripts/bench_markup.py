@@ -42,6 +42,9 @@ def workloads(sizes):
         segments[-1] += '</g>'
         transport = '\0'.join(segments)
         yield 'hole-planning', 'segments', size, transport
+        # One coalesced text leaf versus insertion boundaries in one parent.
+        yield 'text-holes', 'segments', size, '<text>' + 'a\0' * size + 'b</text>'
+        yield 'child-holes', 'segments', size, '<text>' + '<tspan/>\0' * size + '</text>'
         yield 'typed-binding', 'bind', size, transport
 
 
@@ -150,7 +153,8 @@ def main(argv=None):
     args.work.mkdir(parents=True, exist_ok=True)
     source_before = source_identity()
     binary = args.work / 'markup-bench'
-    command = [args.roc, 'build', str(ROOT / 'bench/roc/markup.roc'), '--output=' + str(binary)]
+    build_flags = ['--opt=speed']
+    command = [args.roc, 'build', *build_flags, str(ROOT / 'bench/roc/markup.roc'), '--output=' + str(binary)]
     build = subprocess.run(command, capture_output=True, text=True, check=False)
     (args.work / 'build.log').write_text(build.stdout + build.stderr)
     if build.returncode:
@@ -179,7 +183,7 @@ def main(argv=None):
     if source_before != source_identity():
         raise RuntimeError('sources changed during measurement; discard observations and rerun')
     report = {'schema_version': 1, 'compiler': subprocess.check_output([args.roc, 'version'], text=True).strip(),
-              'build_flags': [], 'compiler_build_mode': args.compiler_build_mode, 'binary_sha256': hashlib.sha256(binary.read_bytes()).hexdigest(),
+              'build_flags': build_flags, 'compiler_build_mode': args.compiler_build_mode, 'binary_sha256': hashlib.sha256(binary.read_bytes()).hexdigest(),
               'source_sha256': source_before, 'source_stable': True, 'compiler_sha256': hashlib.sha256(Path(shutil.which(args.roc) or args.roc).read_bytes()).hexdigest(), 'compile_records': compile_records, 'machine': platform.platform(),
               'records': records, 'scaling_failures': failures,
               'limits': 'Local wall-clock scaling observations are not a proof of asymptotic bounds. Allocation ceilings are checked by the markup-limits roc-star target.'}
