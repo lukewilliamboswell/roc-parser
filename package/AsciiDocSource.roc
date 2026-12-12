@@ -1,4 +1,5 @@
 import AsciiDocDict
+import LinearOrder
 
 ## Persistent ordered source bindings. Updates copy only balanced tree paths.
 AsciiDocSource :: [].{
@@ -143,21 +144,12 @@ AsciiDocSource :: [].{
 
 	new : Str, List(Attribute) -> Store
 	new = |namespace, attributes| {
-		# Normalize once: replacing a name retains its final input position.
-		var $unique = Dict.empty()
-		var $position = 0.U64
-		for attribute in attributes {
-			bytes = attribute.name.to_utf8()
-			$unique = $unique.insert(attribute.name, { name: attribute.name, name_hash: name_hash(bytes), value: attribute.value, position: $position, active: True, run: value_run(attribute.value) })
-			$position = $position + 1
-		}
-		entries = $unique.to_list().map(|(_, entry)| entry)
-		by_name = entries.sort_with(|a, b| ordering(compare_entries(a, b, False)))
+		by_name = final_bindings(attributes)
 		names = balanced_entries(by_name, 0, by_name.len())
-		by_position = entries.sort_with(|a, b| ordering(compare_entries(a, b, True)))
+		by_position = LinearOrder.by_key(by_name, |entry| entry.position)
 		tag_entries = by_position.keep_if(|entry| entry.name.starts_with("__inline-tag:"))
 		seed_values = by_position.map(|entry| { name: entry.name, value: entry.value })
-		refresh_prefix(Store({ names, seed_values: Ok(seed_values), baseline: if (seed_values.len() <= 64) Ok(seed_values) else Err(Unknown), baseline_equal: seed_values.len() <= 64, tags: balanced_entries(tag_entries, 0, tag_entries.len()), parsed_history: False, next: $position, count: by_name.len(), namespace, generation: 0, prefix: "\u(1)" }))
+		refresh_prefix(Store({ names, seed_values: Ok(seed_values), baseline: if (seed_values.len() <= 64) Ok(seed_values) else Err(Unknown), baseline_equal: seed_values.len() <= 64, tags: balanced_entries(tag_entries, 0, tag_entries.len()), parsed_history: False, next: attributes.len(), count: by_name.len(), namespace, generation: 0, prefix: "\u(1)" }))
 	}
 
 	## Trusted lineage is reserved for the canonical, single threaded source
@@ -235,7 +227,7 @@ AsciiDocSource :: [].{
 	materialize : Store -> List(Attribute)
 	materialize = |Store(s)| match s.seed_values {
 		Ok(values) => values
-		Err(_) => all_entries(s.names, []).sort_with(|a, b| ordering(compare_entries(a, b, True))).map(|entry| { name: entry.name, value: entry.value })
+		Err(_) => LinearOrder.by_key(all_entries(s.names, []), |entry| entry.position).map(|entry| { name: entry.name, value: entry.value })
 	}
 
 	## A complete bounded baseline is a value-binding proof, not an order cache.
@@ -266,18 +258,10 @@ build_parsed_options : Str, List(AsciiDocSource.Attribute), List(AsciiDocSource.
 build_parsed_options = |namespace, seed, writes, baseline| {
 	# Final bindings need name order for lookup. Only ordered tag bindings
 	# need position order here; the general ordered cache remains deferred.
-	var $unique = Dict.empty()
-	var $position = 0.U64
-	for attribute in seed.concat(writes) {
-		bytes = attribute.name.to_utf8()
-		$unique = $unique.insert(attribute.name, { name: attribute.name, name_hash: name_hash(bytes), value: attribute.value, position: $position, active: True, run: value_run(attribute.value) })
-		$position = $position + 1
-	}
-	entries = $unique.to_list().map(|(_, entry)| entry)
-	by_name = entries.sort_with(|a, b| ordering(compare_entries(a, b, False)))
+	by_name = final_bindings(seed.concat(writes))
 	names = balanced_entries(by_name, 0, by_name.len())
-	tag_entries = entries.keep_if(|entry| entry.name.starts_with("__inline-tag:")).sort_with(|a, b| ordering(compare_entries(a, b, True)))
-	certify_baseline(refresh_prefix(Store({ names, seed_values: Err(Unknown), baseline, baseline_equal: False, tags: balanced_entries(tag_entries, 0, tag_entries.len()), parsed_history: True, next: $position, count: by_name.len(), namespace, generation: writes.len(), prefix: "\u(1)" })))
+	tag_entries = LinearOrder.by_key(by_name.keep_if(|entry| entry.name.starts_with("__inline-tag:")), |entry| entry.position)
+	certify_baseline(refresh_prefix(Store({ names, seed_values: Err(Unknown), baseline, baseline_equal: False, tags: balanced_entries(tag_entries, 0, tag_entries.len()), parsed_history: True, next: seed.len() + writes.len(), count: by_name.len(), namespace, generation: writes.len(), prefix: "\u(1)" })))
 }
 
 # The baseline witness is bounded by unique names, not input length. Reading
@@ -796,8 +780,37 @@ name_hash = |bytes| {
 compare_query_key : U64, Str, List(U8), Entry -> I64
 compare_query_key = |hash, name, bytes, entry| if (hash < entry.name_hash) -1 else if (hash > entry.name_hash) 1 else if (name == entry.name) 0 else compare_bytes(bytes, entry.name.to_utf8())
 
-ordering : I64 -> [Before, Same, After]
-ordering = |comparison| if (comparison < 0) Before else if (comparison > 0) After else Same
+# Use the same key order as compare_query_key. Equal hashes are contiguous,
+# so only the colliding groups need to inspect the name bytes again.
+final_bindings : List(AsciiDocSource.Attribute) -> List(Entry)
+final_bindings = |attributes| {
+	var $unique = Dict.empty()
+	var $position = 0.U64
+	for attribute in attributes {
+		$unique = $unique.insert(attribute.name, { name: attribute.name, name_hash: name_hash(attribute.name.to_utf8()), value: attribute.value, position: $position, active: True, run: value_run(attribute.value) })
+		$position = $position + 1
+	}
+	hashed = LinearOrder.by_key($unique.to_list().map(|(_, entry)| entry), |entry| entry.name_hash)
+	var $start = 0.U64
+	var $result = List.with_capacity(hashed.len())
+	while $start < hashed.len() {
+		first = hashed.get($start) ?? crash "missing attribute"
+		var $end = $start + 1
+		while $end < hashed.len() and hashed.get($end).map_ok(|entry| entry.name_hash) == Ok(first.name_hash) {
+			$end = $end + 1
+		}
+		if $end == $start + 1 {
+			$result = $result.append(first)
+		} else {
+			group = hashed.drop_first($start).take_first($end - $start)
+			for entry in LinearOrder.by_bytes(group, |item| item.name.to_utf8()) {
+				$result = $result.append(entry)
+			}
+		}
+		$start = $end
+	}
+	$result
+}
 
 balanced_entries : List(Entry), U64, U64 -> Tree
 balanced_entries = |entries, start, end| {
@@ -944,7 +957,7 @@ certify_baseline = |store| {
 			# recover order without visiting arbitrarily many old tombstones.
 			ordered = match s.seed_values {
 				Ok(values) => Ok(values)
-				Err(_) => Ok($entries.sort_with(|a, b| ordering(compare_entries(a, b, True))).map(|entry| { name: entry.name, value: entry.value }))
+				Err(_) => Ok(LinearOrder.by_key($entries, |entry| entry.position).map(|entry| { name: entry.name, value: entry.value }))
 			}
 			Store({ ..s, baseline_equal: True, seed_values: ordered })
 		}
@@ -1734,4 +1747,23 @@ expect {
 		}
 	}
 	$valid
+}
+
+# Each pair contributes the same value to the 33-based ordering hash.
+# Generate a reverse-ordered collision run alongside an unrelated key.
+expect {
+	var $names = ["__inline-tag:東京"]
+	for _ in List.repeat(0.U8, 8) {
+		$names = $names.map(|name| [Str.concat(name, "B@"), Str.concat(name, "Aa")]).join()
+	}
+	attrs = $names.map_with_index(|name, index| { name, value: index.to_str() })
+	other = { name: "keep", value: "present" }
+	store = AsciiDocSource.new_parsed_options("collision-run", [other], attrs)
+	changed = AsciiDocSource.set_parsed(store, "keep", "changed")
+	common = name_hash(($names.first() ?? "").to_utf8())
+	$names.all(|name| name_hash(name.to_utf8()) == common)
+		and attrs.all(|entry| AsciiDocSource.lookup(store, entry.name) == Ok(entry.value))
+		and AsciiDocSource.tag_attributes(AsciiDocSource.index(store)) == attrs
+		and AsciiDocSource.materialize(store) == [other].concat(attrs)
+		and AsciiDocSource.materialize(changed) == attrs.append({ name: "keep", value: "changed" })
 }
