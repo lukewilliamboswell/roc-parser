@@ -66,7 +66,7 @@ XmlNamespaced := { declaration : Try(XmlCore.Declaration, [Missing]), root : Xml
 	## A name, binding, character or duplicate attribute that prevents XML 1.0 output.
 	EncodeProblem : XmlNsCore.EncodeProblem
 
-	## Keep attribute order or sort with a comparator over expanded names.
+	## Keep attribute order or sort stably by a string key such as `SortedBy(|name| name.local)`.
 	AttributeOrder : XmlNsCore.AttributeOrder
 
 	## Parse a complete document, resolving each name with its in-scope bindings.

@@ -428,10 +428,12 @@ thousands of chunks.
 The runner measures `run` and excludes input generation and result release.
 Document parsers and streaming decoders fit growth against input bytes.
 For example, doubling the depth of a nested YAML mapping roughly quadruples
-its indentation. Three workloads measure operations on prepared values.
+its indentation. Four workloads measure operations on prepared values.
 
 * `json sorted keys` parses an object during setup and measures encoding
   with `sort_keys: True` against the original input length.
+* `xml sorted attributes` parses a namespaced document during setup and
+  measures encoding with attributes ordered by local name.
 * `asciidoc duplicate section ids` parses during setup, then measures HTML
   rendering as the number of identically named sections grows.
 * `asciidoc updated attributes` varies the number of initial attributes.

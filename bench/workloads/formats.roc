@@ -71,6 +71,17 @@ target = Star.suite([
 	document("xml flat children", [512, 1024, 2048, 4096, 8192], xml_flat, |text| accepted(Xml.parse_str(text, {}))),
 	document("xml deep nesting", [256, 512, 1024, 2048, 4096], xml_nested, |text| accepted(Xml.parse_str(text, {}))),
 	document("xml many attributes", [256, 512, 1024, 2048, 4096], xml_attributes, |text| accepted(Xml.parse_str(text, {}))),
+	Bench.workload({
+		name: "xml sorted attributes",
+		cases: [256, 512, 1024, 2048, 4096],
+		setup: |n| {
+			text = xml_attributes(n)
+			{ value: accepted(Xml.Namespaced.parse_str(text, {})), bytes: text.count_utf8_bytes() }
+		},
+		run: |input| accepted(input.value.encode({ attribute_order: SortedBy(|name| name.local) })),
+		measure: Bench.input(|input| input.bytes),
+		max_growth: Linear,
+	}),
 	document("xml entities", [1024, 2048, 4096, 8192, 16384], xml_entities, |text| accepted(Xml.parse_str(text, {}))),
 	document("xml namespaced children", [256, 512, 1024, 2048, 4096], xml_namespaced, |text| accepted(Xml.Namespaced.parse_str(text, {}))),
 	# YAML

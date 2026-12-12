@@ -318,6 +318,10 @@ not allowed, a character XML 1.0 does not allow, or a prefix not bound where
 it is used, fails with `Unrenderable(diagnostic)`, including its typed `problem`
 and logical `path`.
 
+By default the writer preserves attribute order. To order attributes by local
+name, pass `attribute_order: SortedBy(|name| name.local)`. The writer compares
+UTF-8 bytes and preserves the order of attributes with equal keys.
+
 [source,roc]
 ----
 include::examples/xml-guide.roc[tag=render,indent=0]

@@ -1,4 +1,5 @@
 import DiagnosticOwnership
+import LinearOrder
 import Diagnostic
 import XmlNsTypes
 import Streaming
@@ -295,7 +296,7 @@ XmlNsCore := {
 	}
 
 	## Attribute order when writing a namespace-resolved element.
-	AttributeOrder : [AsGiven, SortedBy((Name, Name -> [Before, Same, After]))]
+	AttributeOrder : [AsGiven, SortedBy((Name -> Str))]
 
 	## How [Xml.Namespaced.encode] writes a document.
 	##
@@ -312,7 +313,7 @@ XmlNsCore := {
 	##   is written wherever the default must change. The `xml` namespace is
 	##   always written with `xml`.
 	## - `attribute_order`: `AsGiven` keeps each element's attributes in order,
-	##   and `SortedBy(compare)` sorts them.
+	##   and `SortedBy(key)` orders them by UTF-8 key, preserving ties.
 	WriteProps := {
 		declaration : [Plain, Standalone, Omitted] ?? Plain,
 		prefixes : [AsRead, Table(List({ prefix : Str, namespace : Str }))] ?? AsRead,
@@ -912,7 +913,7 @@ ordered : List(XmlNsCore.Attribute), XmlNsCore.AttributeOrder -> List(XmlNsCore.
 ordered = |attributes, order| {
 	match order {
 		AsGiven => attributes
-		SortedBy(compare) => attributes.sort_with(|a, b| compare(a.name, b.name))
+		SortedBy(key) => LinearOrder.by_bytes(attributes, |attr| key(attr.name).to_utf8())
 	}
 }
 
@@ -1638,17 +1639,18 @@ expect {
 	}
 }
 
-# Attributes can be sorted.
-by_first_byte : Str, Str -> [Before, Same, After]
-by_first_byte = |a, b| {
-	x = a.to_utf8().first() ?? 0
-	y = b.to_utf8().first() ?? 0
-	if (x < y) Before else if (x > y) After else Same
-}
 expect render_omitted("<a z='1' y='2' x='3'/>") == Ok("<a z=\"1\" y=\"2\" x=\"3\"/>")
 expect {
 	match XmlNsCore.parse_str("<a z='1' y='2' x='3'/>") {
-		Ok(doc) => render_document(doc, { declaration: Omitted, attribute_order: SortedBy(|a, b| by_first_byte(a.local, b.local)) }) == Ok("<a x=\"3\" y=\"2\" z=\"1\"/>")
+		Ok(doc) => render_document(doc, { declaration: Omitted, attribute_order: SortedBy(|name| name.local) }) == Ok("<a x=\"3\" y=\"2\" z=\"1\"/>")
+		Err(_) => False
+	}
+}
+
+# Equal keys preserve input order, even across namespaces.
+expect {
+	match XmlNsCore.parse_str("<a xmlns:p='u' p:z='1' aa='2' z='3' a='4'/>") {
+		Ok(doc) => render_document(doc, { declaration: Omitted, attribute_order: SortedBy(|name| name.local) }) == Ok("<a xmlns:p=\"u\" a=\"4\" aa=\"2\" p:z=\"1\" z=\"3\"/>")
 		Err(_) => False
 	}
 }

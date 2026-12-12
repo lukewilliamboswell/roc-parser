@@ -1,18 +1,28 @@
 = Unreleased changes
 
-== Markdown
+== Upgrade impact
 
-`Markdown.parse_str` looks link reference labels up in an index instead of
-scanning every definition for each reference link, and drops duplicate
-definitions the same way. A document with many reference links or
-definitions now parses in time linear in its size; the output is unchanged,
-including the rule that the first definition of a label wins.
+If you sort attributes when writing namespaced XML, replace the two-argument
+comparator in `SortedBy` with a function that returns a string key. For
+example, use `document.encode({ attribute_order: SortedBy(|name| name.local) })`
+to sort by local name. The writer orders keys by UTF-8 bytes and preserves
+input order for equal keys. Omitting `attribute_order` preserves all attributes
+in their original order.
+
+== Parser performance
+
+Markdown indexes link definitions and matching code delimiters, and reuses
+the block stack for nested quotes. The first definition of a label still wins.
+AsciiDoc tracks suffixes for repeated section IDs. JSON and namespaced XML
+writers order keys in passes over their bytes.
+
+The streaming decoders avoid copying growing JSON, OFX and QIF records when
+chunks are small. Markup validation indexes source locations for repeated
+warnings, and template planning groups holes in source order.
 
 == Contributor tooling
 
-The fuzz targets use the roc-star platform from a sibling checkout, and
-`bench/workloads/` measures how the cost of the combinators and format
-parsers grows with input size. See the benchmarks chapter.
-
-Read the {src}/docs/releases/7.0.0.adoc[7.0.0 notes] for the latest XML
-performance and contributor tooling changes.
+The property tests and benchmarks use
+https://github.com/lukewilliamboswell/roc-star/releases/tag/0.10.0[roc-star 0.10.0].
+Run `blueprint run check` for the bounded smoke checks or
+`blueprint run scaling` for optimized measurements across input sizes.
