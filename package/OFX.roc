@@ -9,12 +9,20 @@ import Parser
 ## transaction elements are preserved in order. Unknown SGML tags are rejected
 ## because their omitted-close behaviour is ambiguous. DTDs are unsupported.
 OFX := { statements : List(OFX.Statement) }.{
+
+	## Compare statements in order, preserving identifiers and exact amount strings.
 	is_eq : _
+
+	## Hash the ordered statements using the same fields as equality.
 	to_hash : _
 
 	## Resource kinds enforced by bounded OFX readers.
 	Resource : [HeaderBytes, TokenBytes, FieldBytes, RecordBytes, Depth, Fields, ExtensionDepth]
+
+	## A syntax, encoding, statement, transaction or resource failure.
 	Problem : [LimitExceeded({ resource : Resource, max : U64, observed : Diagnostic.Observed }), IncompleteDocument, UnfinishedStatement, TrailingContent, NonAsciiHeader, SyntaxMismatch, SelfClosingEndTag, EmptyTagName, MalformedHeaderField(Str), DuplicateHeaderField(Str), UnsupportedHeader(Str), UnsupportedDataFormat(Str), UnsupportedEncoding(Str), CompressionUnsupported, UnknownHeaderField(Str), InconsistentHeader, EncodingCharsetMismatch, UnsupportedCharset(Str), HeaderEncodingMismatch, NonAsciiByte, UnexpectedText, InvalidCharacterData, InvalidEncoding(Streaming.EncodingError), DtdUnsupported, PaddedCdataUnsupported, MalformedCommentOrCdata, SgmlCommentUnsupported, CdataPlacementUnsupported, ProcessingInstructionPlacement, PrologueOrder, MalformedXmlDeclaration, XmlDeclarationOrder, DeclarationEncodingMismatch, MalformedProcessingInstruction, UnsupportedXmlHeader, UnknownProcessingInstruction, UnsupportedDeclaration, InvalidTagName(Str), ExpectedRoot, MultipleRoots, InvestmentUnsupported, UnsupportedElement(Str), UnknownSgmlTag(Str), NestedScalar, NestedStatement, InvalidParent({ element : Str, parent : Str }), AccountOrder, DuplicateBalance(Str), NestedRecord, RecordOutsideStatement, MismatchedClosingTag({ actual : Str, expected : Try(Str, [NoOpenElement]) }), MalformedRecord, EmptyStatement, UnexpectedTransactionText, NestedTransactionScalar, InvalidSignon, UnnormalizedContext, InvalidContextCharacter, InvalidUid, InvalidWrapper, InvalidCurrency(Diagnostic.Excerpt), MissingAccountId, MissingBankId, InvalidStartTimestamp(Diagnostic.Excerpt), InvalidEndTimestamp(Diagnostic.Excerpt), UnnormalizedTransaction, ExpectedExtensionElement, DuplicateExtension(Str), ExtensionOrder(Str), InvalidTransactionCharacter, InvalidTransactionType(Str), InvalidPostedTimestamp(Diagnostic.Excerpt), InvalidAmount(Diagnostic.Excerpt), MissingTransactionId, InvalidBalance(Balance), InvalidExtensionText(Str), InvalidExtensionName(Str), ExtensionAttributesUnsupported, UnknownSgmlExtension(Str), UnrepresentableCharacter(Str), HeaderChanged, TransactionOutsideList, BalanceOutsideStatement, BalanceOrder, StatementEnded, InvalidAggregate, UnsupportedScalarField(Str), FieldAttributesUnsupported, MissingXmlDeclaration, ContextOrder(Str), SignonOrder, UnsuccessfulResponse(Str), DuplicateField(Str)]
+
+	## The OFX problem with its location and path when available.
 	Error : Diagnostic(Problem)
 
 	## Writer wire syntax; readers detect either family.

@@ -16,8 +16,13 @@ import HtmlTemplate
 ## diagnostics beside the repaired tree and exact original source bytes.
 Html := { parsed : MarkupCore.Parsed }.{
 
+	## Track the parent and inherited scopes when checking for HTML tree repairs.
 	RepairContext : DomConstruction.Context
+
+	## A repair the browser would make or a placement that requires more context.
 	RepairProblem : DomConstruction.Problem
+
+	## Seed the repair check with a parent and optional scripting mode. Scripting defaults to enabled.
 	RepairProps : DomConstruction.Props
 
 	## HTML defaults and explicit XML/recovery/validation/fragment-context options.
@@ -28,8 +33,6 @@ Html := { parsed : MarkupCore.Parsed }.{
 
 	## Source and diagnostics label for checked imported constants.
 	ValidationProps := { source : Str, name : Str ?? "<literal>", options : Props ?? {} }
-
-	## Parse a complete HTML document with strict defaults.
 
 	## Parse and validate a document, retaining recovery diagnostics when enabled.
 	parse_str : Str, Props -> Try(Html, [InvalidMarkup(MarkupCore.Error)])
@@ -42,6 +45,8 @@ Html := { parsed : MarkupCore.Parsed }.{
 	## Syntax-only parsing retains browser tree construction and diagnostics.
 	## Use Fragment mode for the configured enclosing element; Document is default.
 	SourceProps := { mode : [Document, Fragment] ?? Document, options : Props ?? {} }
+
+	## Build a source tree and collect syntax diagnostics without validating the authoring rules.
 	parse_source : Str, SourceProps -> Try(MarkupCore.Parsed, [InvalidMarkup(MarkupCore.Error)])
 	parse_source = |source, props| syntax(source, props.options, props.mode == Fragment).map_err(MarkupDiagnosticOwnership.failure)
 

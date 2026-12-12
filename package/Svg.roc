@@ -16,6 +16,7 @@ import HtmlValidate
 ## Original bytes and source spans remain available beside the decoded tree.
 Svg := { parsed : MarkupCore.Parsed }.{
 
+	## Parsed SVG path commands, with relative commands and source offsets preserved.
 	Path : SvgPath
 
 	## Common parsing, validation and resource-limit options.
@@ -23,8 +24,6 @@ Svg := { parsed : MarkupCore.Parsed }.{
 
 	## Source, diagnostic name, and explicit parsing/validation options.
 	ValidationProps := { source : Str, name : Str ?? "<literal>", options : MarkupCore.Props ?? {} }
-
-	## Parse a complete namespaced document with strict defaults.
 
 	## Parse a complete document with the requested syntax and checks.
 	parse_str : Str, Props -> Try(Svg, [InvalidMarkup(MarkupCore.Error)])

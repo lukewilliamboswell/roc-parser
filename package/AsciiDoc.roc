@@ -6,6 +6,7 @@ import Diagnostic
 ## Pure AsciiDoc block parsing and HTML rendering.
 AsciiDoc := { title : Str, blocks : List(AsciiDoc.Block) }.{
 
+	## Compare the title and ordered blocks, including their attributes.
 	is_eq : _
 
 	## Reject active include directives that were left unexpanded.
@@ -42,8 +43,6 @@ AsciiDoc := { title : Str, blocks : List(AsciiDoc.Block) }.{
 	from_quote : Str -> Try(AsciiDoc, [BadQuotedBytes(Str)])
 	from_quote = |source| AsciiDoc.validate({ source: source }).map_err(asciidoc_quotation_error)
 
-	## Parsed title and source-preserving blocks.
-
 	## Attribute name and its string value.
 	Attribute : { name : Str, value : Str }
 
@@ -65,9 +64,13 @@ AsciiDoc := { title : Str, blocks : List(AsciiDoc.Block) }.{
 	## A source block; Rich retains metadata and nested block contexts.
 	Block : AsciiDocTypes.Block
 
-	## A located parse error: UTF-8 byte offset and one-based line.
+	## The source size or nesting limit that stopped parsing.
 	Resource : [SourceBytes, BlockDepth, ListDepth]
+
+	## An include, preprocessing or resource limit failure.
 	Problem : [UnexpandedInclude(AsciiDocPreprocess.Problem), Preprocessing(AsciiDocPreprocess.Problem), LimitExceeded({ resource : Resource, max : U64, observed : Diagnostic.Observed })]
+
+	## The problem, its location and its source path when available.
 	Error : Diagnostic(Problem)
 
 	## Virtual sources and initial attributes for bounded preprocessing.

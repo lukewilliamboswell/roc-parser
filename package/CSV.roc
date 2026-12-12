@@ -289,6 +289,8 @@ CSV := { records : List(CSV.Record) }.{
 
 	## Parse a complete CSV document and retain its raw records.
 	Props := { header : HeaderMode ?? Absent, validation : [SyntaxOnly, Checked(Lints)] ?? SyntaxOnly }
+
+	## Read UTF-8 text as records. By default the first record is data.
 	parse_str : Str, Props -> Try(CSV, [InvalidCsv(Error)])
 	parse_str = |source, props| CSV.parse_bytes(source.to_utf8(), props)
 
@@ -323,6 +325,8 @@ CSV := { records : List(CSV.Record) }.{
 
 	## A configured whole-document parser for hand-built positional row grammars.
 	RowsProps(row, problem) := { row : Parser(Record, row, problem) }
+
+	## Apply the positional grammar to each record in a complete UTF-8 document.
 	rows_parser : RowsProps(row, problem) -> Parser(Parser.Utf8.Bytes, List(row), [InvalidCsv(Error), InvalidRow(RowError(problem))])
 	rows_parser = |props| Parser.custom(
 		|bytes| {
@@ -343,7 +347,11 @@ CSV := { records : List(CSV.Record) }.{
 
 	## Limits for one unfinished record; completed rows leave the decoder.
 	Resource : CSVReader.Resource
+
+	## Maximum field bytes, record bytes and field count for a typed or positional decoder.
 	ReaderLimits : CSVReader.Props
+
+	## Configure raw record limits and recovery. Reading stops at the first error by default.
 	ReaderProps := { max_field_bytes : U64 ?? CSVReader.default_field_bytes, max_record_bytes : U64 ?? CSVReader.default_record_bytes, max_fields : U64 ?? CSVReader.default_fields, errors : Streaming.RecoveryProps ?? {} }
 
 	## Decode raw byte records with the shared streaming API.
@@ -352,11 +360,15 @@ CSV := { records : List(CSV.Record) }.{
 
 	## Decode safely framed rows with a custom positional parser.
 	PositionalProps(row, p) := { row : Parser(Record, row, p), reader : CSVReader.Props ?? {}, errors : Streaming.RecoveryProps ?? {} }
+
+	## Apply the supplied row parser to each complete record in a byte stream.
 	positional_decoder : PositionalProps(row, p) -> Streaming.Decoder(CSVReader.State, row, [InvalidCsv(Error), InvalidRow(RowError(p))])
 	positional_decoder = |props| Streaming.decoder({ initial_state: CSVReader.new(props.reader), step: |state, bytes, end| positional_step(props.row, state, bytes, end), errors: props.errors })
 
 	## Decode rows into the inferred type using the chosen header mode.
 	TypedProps := { header : HeaderMode ?? Exact, reader : CSVReader.Props ?? {}, errors : Streaming.RecoveryProps ?? {} }
+
+	## Decode streamed records into the inferred row type. Headers must match exactly by default.
 	typed_decoder : TypedProps -> Streaming.Decoder(TypedState, row, [InvalidCsv(Error), ..errs])
 		where [row.Parseable([InvalidCsv(Error), ..errs])]
 	typed_decoder = |props| {
