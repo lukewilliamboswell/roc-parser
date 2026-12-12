@@ -25,6 +25,9 @@ LinearOrder :: [].{
 		# Least significant byte first. Each pass preserves the order of
 		# smaller digits, and a U64 takes at most eight passes.
 		var $result = items
+		# Swap buffers after each pass. Once the first input is consumed, its
+		# storage can hold the next permutation, even for large records.
+		var $out = List.repeat(first, items.len())
 		var $divisor = 1.U64
 		while True {
 			divisor = $divisor
@@ -39,14 +42,15 @@ LinearOrder :: [].{
 				$positions = $positions.append($offset)
 				$offset = $offset + count
 			}
-			var $out = List.repeat(first, $result.len())
 			for item in $result {
 				digit = (key(item) // divisor) % 256
 				index = $positions.get(digit) ?? crash "invalid radix digit"
 				$out = $out.set(index, item) ?? crash "invalid radix offset"
 				$positions = $positions.set(digit, index + 1) ?? crash "invalid radix digit"
 			}
+			previous = $result
 			$result = $out
+			$out = previous
 			if $maximum // divisor < 256 {
 				break
 			}
@@ -65,6 +69,10 @@ LinearOrder :: [].{
 		keys = items.map(key)
 		var $order = items.map_with_index(|_, index| index)
 		var $scratch = List.repeat(0.U64, items.len())
+		# Reuse the bucket tables for all partitions. Only occupied buckets
+		# need a new write position and a reset before the next partition.
+		var $counts = List.repeat(0.U64, 257)
+		var $positions = List.repeat(0.U64, 257)
 		var $pending = [{ start: 0.U64, end: items.len(), depth: 0.U64 }]
 		while !$pending.is_empty() {
 			{ start, end, depth } = $pending.last() ?? crash "missing radix range"
@@ -86,21 +94,29 @@ LinearOrder :: [].{
 			}
 
 			# Bucket zero ends the key. Bytes 0 through 255 use buckets 1 through 256.
-			var $counts = List.repeat(0.U64, 257)
+			var $low = 256.U64
+			var $high = 0.U64
 			var $cursor = start
 			while $cursor < end {
 				digit = next_digit(bytes_at(keys, $order, $cursor), $shared)
 				$counts = $counts.update(digit, |count| count + 1) ?? crash "invalid byte bucket"
+				$low = U64.min($low, digit)
+				$high = U64.max($high, digit)
 				$cursor = $cursor + 1
 			}
-			var $positions = List.with_capacity(257)
 			var $base = start
-			for count in $counts {
-				if count > 1 and !$positions.is_empty() {
-					$pending = $pending.append({ start: $base, end: $base + count, depth: $shared + 1 })
+			var $bucket = $low
+			while $bucket <= $high {
+				count = $counts.get($bucket) ?? crash "invalid byte bucket"
+				if count > 0 {
+					if count > 1 and $bucket != 0 {
+						$pending = $pending.append({ start: $base, end: $base + count, depth: $shared + 1 })
+					}
+					$positions = $positions.set($bucket, $base) ?? crash "invalid byte bucket"
+					$counts = $counts.set($bucket, 0) ?? crash "invalid byte bucket"
+					$base = $base + count
 				}
-				$positions = $positions.append($base)
-				$base = $base + count
+				$bucket = $bucket + 1
 			}
 
 			$cursor = start
