@@ -34,7 +34,7 @@ def comparison_policy_violations(workflows: dict[str, str], plan: str, blueprint
             if args[1:2] == ["scripts/bench.py"] and "--langs" in args and args[args.index("--langs") + 1:] == ["roc", "--timeout", "60", "--fail-on-error"] and "--refresh-references" not in args:
                 continue
             failures.append("default check runs a comparison or unreviewed Python entry point")
-        elif args[0] not in {"roc-policy", "roc-stable", "scripts/test_package.roc", "release-package", "scripts/check_doc_examples.roc", "scripts/fuzz.roc", "scripts/test_automation.roc"}:
+        elif args[0] not in {"roc-policy", "roc-stable", "scripts/test_package.roc", "release-package", "scripts/check_doc_examples.roc", "scripts/fuzz.roc", "scripts/scaling.roc", "scripts/test_automation.roc"}:
             failures.append("default check runs a comparison or unreviewed entry point")
     native_tasks = {"check", "test", "fuzz", "fuzz-smoke", "doc-examples", "docs", "api-docs", "release-package", "sbom-composition", "bundle", "examples", "test-examples-archive"}
     comparison_script = re.compile(r'scripts/(?:review_|compare_|readme_|setup_oracles|check_asciidoc|check_roc_syntax|bench)')

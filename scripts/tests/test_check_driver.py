@@ -60,7 +60,7 @@ sys.exit(7 if sys.argv[0].endswith("check_doc_examples.roc") else 0)
         result = self.run_driver("--keep-going", "docs", "fuzz", "fuzz")
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertEqual(self.log.read_text().splitlines(), [
-            "version", "", "smoke --ci all --jobs 2"])
+            "version", "", "smoke all --runs 16 --jobs 2"])
 
     def test_list_requires_no_package_compiler(self) -> None:
         result = self.run_driver("--list")

@@ -55,7 +55,7 @@ run! = |args| {
 	}
 	if mode == "list" {
 		for target in chosen {
-			Stdout.line!("${target.name}: ${if (target.scheduled) "CI" else "local"}").map_err(|_| OutputUnavailable)?
+			Stdout.line!("${target.name}: ${if (target.scheduled) "smoke and scheduled" else "smoke"}").map_err(|_| OutputUnavailable)?
 		}
 		return Ok({})
 	}

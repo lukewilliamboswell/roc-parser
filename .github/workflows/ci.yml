@@ -72,6 +72,7 @@ jobs:
           path: |
             .roc-parser-tmp/fuzz/runs/
             .roc-parser-tmp/bench/quick/
+            .roc-parser-tmp/workloads/*-smoke-report/
           if-no-files-found: ignore
           include-hidden-files: true
           retention-days: 14

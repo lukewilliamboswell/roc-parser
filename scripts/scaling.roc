@@ -24,20 +24,31 @@ main! = |raw| {
 	}
 	suites = ["combinators", "formats", "streaming"]
 	name = args.first() ?? "all"
-	if name != "all" and !suites.contains(name) {
-		Stderr.line!("Unknown suite ${name}. Choose ${Str.join_with(suites, ", ")} or all.")?
+	smoke = name == "smoke"
+	if smoke and args.len() > 1 {
+		Stderr.line!("Smoke uses fixed inputs. Choose a suite or all to pass benchmark options.")?
+		return Err(Exit(2))
+	}
+	if !smoke and name != "all" and !suites.contains(name) {
+		Stderr.line!("Unknown suite ${name}. Choose ${Str.join_with(suites, ", ")}, smoke or all.")?
 		return Err(Exit(2))
 	}
 	directory = ".roc-parser-tmp/workloads"
 	Path.create_all!(Path.utf8(directory))?
 	var $failed = []
 	for suite in suites {
-		if name == "all" or name == suite {
-			program = "${directory}/${suite}-bench"
+		if smoke or name == "all" or name == suite {
+			build = if (smoke) ["--opt=dev"] else ["--opt=speed", "--debug"]
+			suffix = if (smoke) "smoke" else "bench"
+			program = "${directory}/${suite}-${suffix}"
 			source = "bench/workloads/${suite}.roc"
 			Stdout.line!("== ${suite}")?
-			Cmd.new("roc").args(["build", "--opt=speed", "--debug", source, "--output=${program}"].map(OsStr.from_str)).call!()?
-			flags = ["bench", "--no-cpu", "--min-time=0.05", "--fail-on=super-linear", "--output=${directory}/${suite}"].concat(args.drop_first(1))
+			Cmd.new("roc").args(["build"].concat(build).concat([source, "--output=${program}"]).map(OsStr.from_str)).call!()?
+			flags = if smoke {
+				["bench", "--sizes=32", "--min-runs=1", "--max-runs=1", "--no-cpu", "--no-allocs", "--fail-on=none", "--timeout=30", "--output=${directory}/${suite}-smoke-report"]
+			} else {
+				["bench", "--no-cpu", "--min-time=0.05", "--fail-on=super-linear", "--output=${directory}/${suite}"].concat(args.drop_first(1))
+			}
 			if Cmd.new(OsStr.from_str(program)).args(flags.map(OsStr.from_str)).call!().is_err() {
 				$failed = $failed.append(suite)
 			}

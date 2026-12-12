@@ -8,7 +8,7 @@ CommandLine := [].{
 	fuzz = Cli.assert_valid(
 		Cli.finish(
 			{
-				ci: Opt.flag({ short: "", long: "ci", help: "Select only CI-enabled targets." }),
+				ci: Opt.flag({ short: "", long: "ci", help: "Select only scheduled campaign targets." }),
 				no_build: Opt.flag({ short: "", long: "no-build", help: "Verify and reuse existing binaries." }),
 				roc: Opt.str({ short: "", long: "roc", help: "Package compiler (default: ROC or roc).", default: Value("") }),
 				runs: Opt.single({ parser: positive_integer, type: "positive-integer", short: "", long: "runs", help: "Smoke exploration count (default: 2000).", default: Value(2000) }),
@@ -73,7 +73,7 @@ CommandLine := [].{
 		),
 	)
 	doc_examples = Cli.assert_valid(Cli.finish(Param.str({ name: "filename-substring", help: "Select example filenames.", default: Value("") }), metadata("doc-examples", "Check and run the manual's executable examples.")))
-	scaling = Cli.assert_valid(Cli.finish(Param.str_list({ name: "suite-and-options", help: "combinators, formats, streaming or all. Pass roc-star bench arguments after --." }), metadata("scaling", "Measure how parser costs grow with input size.")))
+	scaling = Cli.assert_valid(Cli.finish(Param.str_list({ name: "suite-and-options", help: "combinators, formats, streaming, all or smoke. Pass roc-star bench arguments after --." }), metadata("scaling", "Measure how parser costs grow with input size.")))
 	bundle = Cli.assert_valid(
 		Cli.finish(
 			{
