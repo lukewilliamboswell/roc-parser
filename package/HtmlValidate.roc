@@ -1,3 +1,4 @@
+import InputCapacity
 import HtmlNameRules
 import Parser
 import Diagnostic
@@ -13,6 +14,7 @@ HtmlValidate :: [].{
 	validate : MarkupCore.Parsed, MarkupCore.Props, List(MarkupValidate.Hole) -> Try(MarkupCore.Parsed, [InvalidMarkup(MarkupCore.Error)])
 	validate = |parsed, props, holes| {
 		var $diagnostics = parsed.diagnostics
+		var $visited = 0.U64
 		hole_positions = holes.fold(Dict.empty(), |dict, hole| dict.insert((hole.node, hole.attribute), True))
 		# Visit the last child first, preserving diagnostic order. Keep a cursor
 		# per branching ancestor so a wide list never copies its pending siblings.
@@ -29,6 +31,7 @@ HtmlValidate :: [].{
 			}
 			index = $children.last() ?? return Err(invalid_index)
 			$children = $children.drop_last(1)
+			$visited = $visited + 1
 			ancestry = $context
 			node = parsed.tree.nodes.get(index) ?? return Err(invalid_index)
 			match node.kind {
@@ -47,7 +50,7 @@ HtmlValidate :: [].{
 						if $diagnostics.len() >= props.max_diagnostics {
 							return fail(parsed, node, LimitExceeded({ resource: Diagnostics, max: props.max_diagnostics, observed: AtLeast(props.max_diagnostics + 1) }))
 						}
-						$diagnostics = $diagnostics.append(Diagnostic.{ problem: UnknownElement(name.local.release_excess_capacity()), location: ByteOffset(offset), path: [] })
+						$diagnostics = InputCapacity.grow($diagnostics, $visited, parsed.tree.nodes.len(), props.max_diagnostics).append(Diagnostic.{ problem: UnknownElement(name.local.release_excess_capacity()), location: ByteOffset(offset), path: [] })
 					}
 					var $at = 0
 					for attr in node.attributes {
@@ -69,7 +72,7 @@ HtmlValidate :: [].{
 							if $diagnostics.len() >= props.max_diagnostics {
 								return attr_fail(parsed, attr, LimitExceeded({ resource: Diagnostics, max: props.max_diagnostics, observed: AtLeast(props.max_diagnostics + 1) }))
 							}
-							$diagnostics = $diagnostics.append(Diagnostic.{ problem: UnknownAttribute({ element: name.local.release_excess_capacity(), attribute: attr.name.local.release_excess_capacity() }), location: ByteOffset(attr.span.start), path: [] })
+							$diagnostics = InputCapacity.grow($diagnostics, $visited, parsed.tree.nodes.len(), props.max_diagnostics).append(Diagnostic.{ problem: UnknownAttribute({ element: name.local.release_excess_capacity(), attribute: attr.name.local.release_excess_capacity() }), location: ByteOffset(attr.span.start), path: [] })
 						}
 						if props.check_values and known and attr.name.namespace == NoNamespace and !hole_positions.contains((index, $at)) {
 							expected = grammar(name.local, attr.name.local)

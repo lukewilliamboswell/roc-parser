@@ -1,3 +1,4 @@
+import InputCapacity
 import MarkupGrammar
 import Diagnostic
 import Parser
@@ -9,6 +10,51 @@ import MarkupHtmlError
 ## Trees use XML expanded names. Source retains the exact original bytes;
 ## decoded trees are deliberately separate from this lossless representation.
 MarkupCore :: [].{
+
+	## After a prefix of real tokens, estimate the remaining tags and text
+	## runs once. Quoted brackets can skew the estimate, so bound lookahead
+	## and storage. The tokenizer still decides every boundary and limit.
+	reserve_tree : List(Node), List(Token), List(U8), U64, U64 -> { nodes : List(Node), tokens : List(Token) }
+	reserve_tree = |nodes, tokens, bytes, start, max_nodes| {
+		var $pos = start
+		var $tags = 0.U64
+		var $ends = 0.U64
+		var $closing = 0.U64
+		var $text = 0.U64
+		while $pos - start < 262_144 and $tags < 16_384 and $pos + 16 < bytes.len() {
+			block = U8x16.load(bytes, $pos) ?? break
+			next = U8x16.load(bytes, $pos + 1) ?? break
+			left = U8x16.eq_lanes(block, U8x16.splat('<'))
+			right = U8x16.eq_lanes(block, U8x16.splat('>'))
+			close = left.bitwise_and(U8x16.eq_lanes(next, U8x16.splat('/')))
+			text_start = right.bitwise_and(U8x16.eq_lanes(next, U8x16.splat('<')).bitwise_not())
+			$tags = $tags + left.to_bitmask().count_one_bits().to_u64()
+			$ends = $ends + right.to_bitmask().count_one_bits().to_u64()
+			$closing = $closing + close.to_bitmask().count_one_bits().to_u64()
+			$text = $text + text_start.to_bitmask().count_one_bits().to_u64()
+			$pos = $pos + 16
+		}
+		# Include room for the partial block and text at the start of the slice.
+		tags = U64.min($tags, $ends)
+		runs = U64.min($text, tags) + 8
+		remaining = max_nodes - U64.min(max_nodes, nodes.len())
+		{
+			nodes: nodes.reserve(U64.min(remaining, U64.min($tags - $closing, tags) + runs)),
+			tokens: tokens.reserve(U64.min(tags + runs, 2 * U64.min(max_nodes, tags + runs) + 2)),
+		}
+	}
+
+	## Release any substantial excess from an overestimate before handing
+	## the finished direct parse to the caller.
+	direct_result : List(U8), List(Token), List(Node), List(U64) -> Parsed
+	direct_result = |bytes, tokens, nodes, roots| {
+		sized = tokens.len() > 128
+		{
+			source: Source.from_tokens(bytes, if (sized) InputCapacity.finish(tokens) else tokens),
+			tree: { nodes: if (sized) InputCapacity.finish(nodes) else nodes, roots },
+			diagnostics: [],
+		}
+	}
 
 	## Parsing syntax. HTML uses browser naming and void-element conventions.
 	Syntax : [XmlSyntax, HtmlSyntax]
@@ -1101,6 +1147,11 @@ parse_xml_direct = |text, input, prefix, maximum_depth, maximum_elements, fragme
 			if $kind == Text and previous.kind == Text and previous.span.end == span.start {
 				$tokens = $tokens.set($tokens.len() - 1, { kind: Text, span: { start: previous.span.start, end: span.end } }) ?? []
 			} else {
+				if $tokens.len() == 128 {
+					reserved = MarkupCore.reserve_tree($nodes, $tokens, bytes, start, props.max_nodes)
+					$nodes = reserved.nodes
+					$tokens = reserved.tokens
+				}
 				$tokens = $tokens.append({ kind: $kind, span })
 			}
 			match $new_node {
@@ -1129,7 +1180,7 @@ parse_xml_direct = |text, input, prefix, maximum_depth, maximum_elements, fragme
 	if !$open.is_empty() {
 		return Err(Fallback)
 	}
-	Ok({ source: MarkupCore.Source.from_tokens(text.to_utf8(), $tokens), tree: { nodes: $nodes, roots: $roots }, diagnostics: [] })
+	Ok(MarkupCore.direct_result(text.to_utf8(), $tokens, $nodes, $roots))
 }
 
 expect {
@@ -1140,5 +1191,18 @@ expect {
 expect {
 	["<n></bad>", "<n a='bad>", "<n>&#0;</n>", "text<n/>tail"].all(
 		|input| MarkupCore.parse_xml_fragment(input, "urn:context", {}) == MarkupCore.parse_xml_fragment(input, "urn:context", { max_work_per_byte: 15 }),
+	)
+}
+
+# Compare with the event reader across the reservation boundary, including
+# misleading brackets in attribute values and exact node-limit failures.
+expect {
+	[41.U64, 43, 97].all(
+		|n| {
+			input = "<r>${Str.repeat("<n a='>'>x</n>", n)}</r>"
+			[2 * n, 2 * n + 1].all(
+				|limit| MarkupCore.parse_xml(input, { max_nodes: limit }) == MarkupCore.parse_xml(input, { max_nodes: limit, max_work_per_byte: 15 }),
+			)
+		},
 	)
 }

@@ -396,6 +396,11 @@ direct_fragment_placed = |source, namespace, props, boundaries| {
 		$placements = record_boundaries(boundaries, $placements, next.token.span.start, placement_parent)
 		match source_token(next.token, $reader.bytes) {
 			Ok(region) => {
+				if $regions.len() == 128 {
+					reserved = MarkupCore.reserve_tree($nodes, $regions, $reader.bytes, region.span.start, props.max_nodes)
+					$nodes = reserved.nodes
+					$regions = reserved.tokens
+				}
 				$regions = $regions.append(region)
 			}
 			Err(_) => {}
@@ -497,7 +502,7 @@ direct_fragment_placed = |source, namespace, props, boundaries| {
 				# This accepted grammar already proves exact authored structure:
 				# explicit balanced ends, no repairs, and no dropped attributes.
 				# It contains no selectedcontent/template projection candidates.
-				return Ok({ parsed: { source: MarkupCore.Source.{ bytes: source.to_utf8(), tokens: $regions }, tree: { nodes: $nodes, roots }, diagnostics: [] }, parents: $placements.parents })
+				return Ok({ parsed: MarkupCore.direct_result(source.to_utf8(), $regions, $nodes, roots), parents: $placements.parents })
 			}
 			_ => return Err(Replay)
 		}
@@ -594,6 +599,11 @@ direct_document_placed = |source, namespace, props, boundaries| {
 		$placements = record_boundaries(boundaries, $placements, next.token.span.start, placement_parent)
 		match source_token(next.token, $reader.bytes) {
 			Ok(region) => {
+				if $regions.len() == 128 {
+					reserved = MarkupCore.reserve_tree($nodes, $regions, $reader.bytes, region.span.start, props.max_nodes)
+					$nodes = reserved.nodes
+					$regions = reserved.tokens
+				}
 				$regions = $regions.append(region)
 			}
 			Err(_) => {}
@@ -819,7 +829,7 @@ direct_document_placed = |source, namespace, props, boundaries| {
 					if $nodes.len() > props.max_nodes {
 						return Err(Replay)
 					}
-					return Ok({ parsed: { source: MarkupCore.Source.{ bytes: source.to_utf8(), tokens: $regions }, tree: { nodes: $nodes, roots: $roots }, diagnostics: [] }, parents: $placements.parents })
+					return Ok({ parsed: MarkupCore.direct_result(source.to_utf8(), $regions, $nodes, $roots), parents: $placements.parents })
 				}
 				_ => return Err(Replay)
 			}
@@ -4193,4 +4203,14 @@ expect {
 	source = "<b><i>x</b>y</i>"
 	placed = HtmlTree.parse_general_placed(source, True, {}, { recovery: Browser }, ["<b><i>x".count_utf8_bytes(), "<b><i>x</b>".count_utf8_bytes(), "<b><i>x</b>y".count_utf8_bytes()])?
 	Ok(placed.parsed) == HtmlTree.parse_general(source, True, {}, { recovery: Browser }) and placement_names(placed) == ["i", "", "i"] and !placed.parsed.diagnostics.is_empty()
+}
+
+# Tag-like text in a late attribute must not change the tree or keep a
+# speculative allocation proportional to the contents of that attribute.
+expect {
+	source = "${Str.repeat("<p>x</p>", 48)}<p title='${Str.repeat("<b>x</b>", 1024)}'>y</p>"
+	parsed = direct_fragment(source, MarkupCore.html_namespace, {})?
+	Ok(parsed) == HtmlTree.parse_general(source, True, {}, {})
+		and parsed.tree.nodes.capacity() < 2 * parsed.tree.nodes.len()
+		and parsed.source.tokens.capacity() < 2 * parsed.source.tokens.len()
 }
