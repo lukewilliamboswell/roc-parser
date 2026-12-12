@@ -1607,7 +1607,7 @@ parse_sequence = |start, indent, depth, raw_lines| {
 				rest = advance($input)
 				payload = sequence_payload(line.content)
 				# The entry's content starts after "-" and its separating spaces.
-				payload_indent = line.indent + 1 + count_spaces(line.content.drop_first(1), 0)
+				payload_indent = line.indent + Parser.Utf8.skip_class(line.content, 1, indent_space)
 				compact = !payload.is_empty() and (is_sequence_line(payload) or split_mapping_entry(payload).is_ok())
 
 				# A tab before a compact collection would be part of its indentation.
@@ -1861,13 +1861,11 @@ is_document_marker = |bytes| {
 	}
 }
 
-count_spaces : Parser.Utf8.Bytes, U64 -> U64
-count_spaces = |bytes, count| {
-	match bytes {
-		[' ', .. as rest] => count_spaces(rest, count + 1)
-		_ => count
-	}
-}
+horizontal_space : Parser.Utf8.ByteClass
+horizontal_space = Parser.Utf8.ByteClass.from_predicate(is_space_or_tab)
+
+indent_space : Parser.Utf8.ByteClass
+indent_space = Parser.Utf8.ByteClass.from_predicate(|byte| byte == ' ')
 
 ## Apply the block style and chomping indicator (YAML 1.2 8.1.1.2). Content
 ## runs through the last non-empty line; later empty lines are trailing.
@@ -2444,8 +2442,8 @@ split_lines = |input| {
 	while $at < input.len() {
 		{ end, next } = line_bounds(input, $at)
 		$count = $count + 1
-		while $at < end and is_space_or_tab(input.get($at) ?? 0) {
-			$at = $at + 1
+		if is_space_or_tab(input.get($at) ?? 0) {
+			$at = Parser.Utf8.skip_class(input, $at + 1, horizontal_space)
 		}
 		if $at < end and input.get($at) != Ok('#') {
 			$structural = $structural + 1
@@ -2461,7 +2459,7 @@ split_lines = |input| {
 		bytes = input.sublist({ start: $start, len: end - $start })
 		number = $raw.len() + 1
 		terminated = end < input.len()
-		indent = count_spaces(bytes, 0)
+		indent = if (bytes.first() == Ok(' ')) Parser.Utf8.skip_class(bytes, 1, indent_space) else 0
 		after_indent = bytes.drop_first(indent)
 		tab = after_indent.first() == Ok('\t')
 		$raw = $raw.append({ content: bytes, indent, number, terminated, tab })
