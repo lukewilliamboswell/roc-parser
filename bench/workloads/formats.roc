@@ -1,19 +1,22 @@
 app [target] {
 	parser: "../../package/main.roc",
-	star: platform "../../../roc-fuzz/platform/main.roc",
+	star: platform "https://github.com/lukewilliamboswell/roc-star/releases/download/0.10.0/HvZo5etN2kJru2755g1baLos2sRtLGWk4YAsX8k6Lokp.tar.zst",
 }
 
 import star.Bench
 import star.Star
+import star.Target
 import parser.AsciiDoc
 import parser.CSV
 import parser.HTTP
 import parser.Html
 import parser.JsonValue
+import parser.MathML
 import parser.Markdown
 import parser.OFX
 import parser.QIF
 import parser.RocSyntax
+import parser.Svg
 import parser.Xml
 import parser.Yaml
 import "../corpus/samples/sbom-cyclonedx.json" as sample_json : Str
@@ -24,61 +27,83 @@ import "../corpus/samples/project-readme.md" as sample_markdown : Str
 import "../corpus/samples/bank-statement.ofx" as sample_ofx : Str
 import "../corpus/samples/bank-statement.qif" as sample_qif : Str
 
-## roc-star workloads for the format parsers. Each sized workload builds one
-## document shape at doubling sizes, among them the adversarial shapes
-## scripts/bench.py keeps as fixed `pathological` documents; each scenario
-## parses one of the sample documents in bench/corpus/samples. Every run
-## parses a complete document with default options unless a limit has to be
-## raised for the shape. See docs/benchmarks.adoc.
+# Fit parsing costs against UTF-8 bytes. Indented cases can grow quadratically
+# in depth even when the parser only reads each byte once.
+document : Str, List(U64), (U64 -> Str), (Str -> output) -> Target
+document = |name, cases, setup, run| Bench.workload({
+	name,
+	cases,
+	setup,
+	run,
+	max_growth: Linear,
+	measure: Bench.input(Str.count_utf8_bytes),
+})
+
+# A rejection would only measure the prefix up to the first error.
+accepted : Try(value, error) -> value
+accepted = |result| result ?? crash "benchmark document rejected"
+
+complete : RocSyntax.Parsed -> RocSyntax.Parsed
+complete = |parsed| if (parsed.status == Complete) parsed else crash "incomplete Roc parse"
+
 target = Star.suite([
 	# JSON
-	Bench.workload({ name: "json long array", sizes: [2048, 4096, 8192, 16384, 32768], setup: json_array, run: |text| JsonValue.parse_str(text, {}) }),
-	Bench.workload({ name: "json many keys", sizes: [1024, 2048, 4096, 8192, 16384], setup: json_keys, run: |text| JsonValue.parse_str(text, {}) }),
-	Bench.workload({ name: "json deep nesting", sizes: [128, 256, 512, 1024, 2048], setup: json_nested, run: |text| JsonValue.parse_str(text, { max_depth: 4096 }) }),
-	Bench.workload({ name: "json escaped string", sizes: [2048, 4096, 8192, 16384, 32768], setup: json_escapes, run: |text| JsonValue.parse_str(text, {}) }),
+	document("json long array", [2048, 4096, 8192, 16384, 32768], json_array, |text| accepted(JsonValue.parse_str(text, {}))),
+	document("json many keys", [1024, 2048, 4096, 8192, 16384], json_keys, |text| accepted(JsonValue.parse_str(text, {}))),
+	document("json deep nesting", [128, 256, 512, 1024, 2048], json_nested, |text| accepted(JsonValue.parse_str(text, { max_depth: 4096 }))),
+	document("json escaped string", [2048, 4096, 8192, 16384, 32768], json_escapes, |text| accepted(JsonValue.parse_str(text, {}))),
 	# CSV
-	Bench.workload({ name: "csv rows", sizes: [512, 1024, 2048, 4096, 8192], setup: csv_rows, run: |text| CSV.parse_string_records(text, {}) }),
-	Bench.workload({ name: "csv wide row", sizes: [1024, 2048, 4096, 8192, 16384], setup: csv_wide, run: |text| CSV.parse_string_records(text, {}) }),
-	Bench.workload({ name: "csv escaped quotes", sizes: [4096, 8192, 16384, 32768, 65536], setup: csv_quotes, run: |text| CSV.parse_string_records(text, {}) }),
+	document("csv rows", [512, 1024, 2048, 4096, 8192], csv_rows, |text| accepted(CSV.parse_string_records(text, {}))),
+	document("csv wide row", [1024, 2048, 4096, 8192, 16384], csv_wide, |text| accepted(CSV.parse_string_records(text, {}))),
+	document("csv escaped quotes", [4096, 8192, 16384, 32768, 65536], csv_quotes, |text| accepted(CSV.parse_string_records(text, {}))),
 	# XML
-	Bench.workload({ name: "xml flat children", sizes: [512, 1024, 2048, 4096, 8192], setup: xml_flat, run: |text| Xml.parse_str(text, {}) }),
-	Bench.workload({ name: "xml deep nesting", sizes: [256, 512, 1024, 2048, 4096], setup: xml_nested, run: |text| Xml.parse_str(text, {}) }),
-	Bench.workload({ name: "xml many attributes", sizes: [256, 512, 1024, 2048, 4096], setup: xml_attributes, run: |text| Xml.parse_str(text, {}) }),
-	Bench.workload({ name: "xml entities", sizes: [1024, 2048, 4096, 8192, 16384], setup: xml_entities, run: |text| Xml.parse_str(text, {}) }),
-	Bench.workload({ name: "xml namespaced children", sizes: [256, 512, 1024, 2048, 4096], setup: xml_namespaced, run: |text| Xml.Namespaced.parse_str(text, {}) }),
+	document("xml flat children", [512, 1024, 2048, 4096, 8192], xml_flat, |text| accepted(Xml.parse_str(text, {}))),
+	document("xml deep nesting", [256, 512, 1024, 2048, 4096], xml_nested, |text| accepted(Xml.parse_str(text, {}))),
+	document("xml many attributes", [256, 512, 1024, 2048, 4096], xml_attributes, |text| accepted(Xml.parse_str(text, {}))),
+	document("xml entities", [1024, 2048, 4096, 8192, 16384], xml_entities, |text| accepted(Xml.parse_str(text, {}))),
+	document("xml namespaced children", [256, 512, 1024, 2048, 4096], xml_namespaced, |text| accepted(Xml.Namespaced.parse_str(text, {}))),
 	# YAML
-	Bench.workload({ name: "yaml block mapping", sizes: [256, 512, 1024, 2048, 4096], setup: yaml_mapping, run: |text| Yaml.parse_str(text, {}) }),
-	# Nesting stops at depth 100. The document grows as the square of the
-	# depth, since each level indents further.
-	Bench.workload({ name: "yaml nested mapping", sizes: [12, 24, 48, 96], setup: yaml_nested, run: |text| Yaml.parse_str(text, {}) }),
-	Bench.workload({ name: "yaml nested sequences", sizes: [12, 24, 48, 96], setup: yaml_sequences, run: |text| Yaml.parse_str(text, {}) }),
-	Bench.workload({ name: "yaml flow sequence", sizes: [1024, 2048, 4096, 8192, 16384], setup: yaml_flow, run: |text| Yaml.parse_str(text, {}) }),
-	Bench.workload({ name: "yaml block scalars", sizes: [256, 512, 1024, 2048, 4096], setup: yaml_scalars, run: |text| Yaml.parse_str(text, {}) }),
+	document("yaml block mapping", [256, 512, 1024, 2048, 4096], yaml_mapping, |text| accepted(Yaml.parse_str(text, {}))),
+	# YAML nesting stops at depth 100.
+	document("yaml nested mapping", [12, 24, 48, 96], yaml_nested, |text| accepted(Yaml.parse_str(text, {}))),
+	document("yaml nested sequences", [12, 24, 48, 96], yaml_sequences, |text| accepted(Yaml.parse_str(text, {}))),
+	document("yaml flow sequence", [1024, 2048, 4096, 8192, 16384], yaml_flow, |text| accepted(Yaml.parse_str(text, {}))),
+	document("yaml block scalars", [256, 512, 1024, 2048, 4096], yaml_scalars, |text| accepted(Yaml.parse_str(text, {}))),
 	# Markdown
-	Bench.workload({ name: "markdown paragraphs", sizes: [128, 256, 512, 1024, 2048], setup: markdown_paragraphs, run: |text| Markdown.parse_str(text, {}) }),
-	Bench.workload({ name: "markdown unclosed emphasis", sizes: [1024, 2048, 4096, 8192, 16384], setup: |n| "${Str.repeat("*a ", n)}\n", run: |text| Markdown.parse_str(text, {}) }),
-	Bench.workload({ name: "markdown nested brackets", sizes: [512, 1024, 2048, 4096, 8192], setup: |n| "${Str.repeat("[", n)}a${Str.repeat("]", n)}\n", run: |text| Markdown.parse_str(text, {}) }),
-	Bench.workload({ name: "markdown deep blockquote", sizes: [64, 128, 256, 512, 1024], setup: |n| "${Str.repeat(">", n)} a\n", run: |text| Markdown.parse_str(text, {}) }),
-	# Each level indents two more spaces, so the bytes grow as the square of the depth.
-	Bench.workload({ name: "markdown nested lists", sizes: [16, 32, 64, 128, 256], setup: markdown_lists, run: |text| Markdown.parse_str(text, {}) }),
-	Bench.workload({ name: "markdown reference links", sizes: [128, 256, 512, 1024, 2048], setup: markdown_references, run: |text| Markdown.parse_str(text, {}) }),
-	Bench.workload({ name: "markdown definitions in one paragraph", sizes: [128, 256, 512, 1024, 2048], setup: |n| pieces(n, "", |i| "[r${i.to_str()}]: /u${i.to_str()}\n"), run: |text| Markdown.parse_str(text, {}) }),
-	Bench.workload({ name: "markdown backtick runs", sizes: [512, 1024, 2048, 4096, 8192], setup: |n| "${Str.repeat("`a``", n)}\n", run: |text| Markdown.parse_str(text, {}) }),
+	document("markdown paragraphs", [128, 256, 512, 1024, 2048], markdown_paragraphs, |text| Markdown.parse_str(text, {})),
+	document("markdown unclosed emphasis", [1024, 2048, 4096, 8192, 16384], |n| "${Str.repeat("*a ", n)}\n", |text| Markdown.parse_str(text, {})),
+	document("markdown nested brackets", [512, 1024, 2048, 4096, 8192], |n| "${Str.repeat("[", n)}a${Str.repeat("]", n)}\n", |text| Markdown.parse_str(text, {})),
+	document("markdown deep blockquote", [64, 128, 256, 512, 1024], |n| "${Str.repeat(">", n)} a\n", |text| Markdown.parse_str(text, {})),
+	document("markdown nested lists", [16, 32, 64, 128, 256], markdown_lists, |text| Markdown.parse_str(text, {})),
+	document("markdown reference links", [128, 256, 512, 1024, 2048], markdown_references, |text| Markdown.parse_str(text, {})),
+	document("markdown definitions in one paragraph", [128, 256, 512, 1024, 2048], |n| pieces(n, "", |i| "[r${i.to_str()}]: /u${i.to_str()}\n"), |text| Markdown.parse_str(text, {})),
+	document("markdown backtick runs", [512, 1024, 2048, 4096, 8192], |n| "${Str.repeat("`a``", n)}\n", |text| Markdown.parse_str(text, {})),
 	# HTTP
-	Bench.workload({ name: "http many headers", sizes: [64, 128, 256, 512, 1024], setup: http_headers, run: |bytes| HTTP.Request.parse_bytes(bytes, {}) }),
-	Bench.workload({ name: "http tiny chunks", sizes: [1024, 2048, 4096, 8192, 16384], setup: http_chunks, run: |bytes| HTTP.Response.parse_bytes(bytes, {}) }),
+	Bench.workload({ name: "http many headers", max_growth: Linear, measure: Bench.input(|input| input.len()), cases: [64, 128, 256, 512, 1024], setup: http_headers, run: |bytes| accepted(HTTP.Request.parse_bytes(bytes, {})) }),
+	Bench.workload({ name: "http tiny chunks", max_growth: Linear, measure: Bench.input(|input| input.len()), cases: [1024, 2048, 4096, 8192, 16384], setup: http_chunks, run: |bytes| accepted(HTTP.Response.parse_bytes(bytes, {})) }),
 	# Banking
-	Bench.workload({ name: "qif long memo", sizes: [8192, 16384, 32768, 65536, 131072], setup: |n| "!Type:Bank\nD27/08/2026\nT1\nM${Str.repeat("a", n)}\n^\n", run: |text| QIF.parse_str(text, {}) }),
-	Bench.workload({ name: "qif transactions", sizes: [256, 512, 1024, 2048, 4096], setup: qif_transactions, run: |text| QIF.parse_str(text, {}) }),
-	Bench.workload({ name: "ofx transactions", sizes: [128, 256, 512, 1024, 2048], setup: ofx_transactions, run: |text| OFX.parse_str(text, {}) }),
+	document("qif long memo", [8192, 16384, 32768, 65536, 131072], |n| "!Type:Bank\nD27/08/2026\nT1\nM${Str.repeat("a", n)}\n^\n", |text| accepted(QIF.parse_str(text, {}))),
+	document("qif transactions", [256, 512, 1024, 2048, 4096], qif_transactions, |text| accepted(QIF.parse_str(text, {}))),
+	document("ofx transactions", [128, 256, 512, 1024, 2048], ofx_transactions, |text| accepted(OFX.parse_str(text, {}))),
 	# Roc, AsciiDoc and HTML
-	Bench.workload({ name: "roc definitions", sizes: [128, 256, 512, 1024, 2048], setup: roc_definitions, run: |text| RocSyntax.parse_str(text, {}) }),
-	Bench.workload({ name: "asciidoc sections", sizes: [64, 128, 256, 512, 1024], setup: asciidoc_sections, run: |text| AsciiDoc.parse_str(text, {}) }),
+	document("roc definitions", [128, 256, 512, 1024, 2048], roc_definitions, |text| complete(RocSyntax.parse_str(text, {}))),
+	document("asciidoc sections", [64, 128, 256, 512, 1024], asciidoc_sections, |text| accepted(AsciiDoc.parse_str(text, {}))),
 	# The parser stops at a nesting depth of 128 with a ResourceLimit diagnostic.
-	Bench.workload({ name: "roc nested parentheses", sizes: [8, 16, 32, 64, 120], setup: roc_parentheses, run: |text| RocSyntax.parse_str(text, { mode: Expression }) }),
-	Bench.workload({ name: "roc operator chain", sizes: [256, 512, 1024, 2048, 4096], setup: |n| "x0${pieces(n, "", |i| " + x${i.to_str()} * 2")}", run: |text| RocSyntax.parse_str(text, { mode: Expression }) }),
-	Bench.workload({ name: "html deep nesting", sizes: [64, 128, 256, 512, 1000], setup: |n| "${Str.repeat("<div>", n)}x${Str.repeat("</div>", n)}", run: |text| Html.parse_fragment(text, {}) }),
-	Bench.workload({ name: "html list items", sizes: [128, 256, 512, 1024, 2048], setup: html_items, run: |text| Html.parse_fragment(text, {}) }),
+	document("roc nested parentheses", [8, 16, 32, 64, 120], roc_parentheses, |text| complete(RocSyntax.parse_str(text, { mode: Expression }))),
+	document("roc operator chain", [256, 512, 1024, 2048, 4096], |n| "x0${pieces(n, "", |i| " + x${i.to_str()} * 2")}", |text| complete(RocSyntax.parse_str(text, { mode: Expression }))),
+	document("html deep nesting", [64, 128, 256, 512, 1000], |n| "${Str.repeat("<div>", n)}x${Str.repeat("</div>", n)}", |text| accepted(Html.parse_fragment(text, {}))),
+	document("html list items", [128, 256, 512, 1024, 2048], html_items, |text| accepted(Html.parse_fragment(text, {}))),
+	document("svg path commands", [1024, 2048, 4096, 8192, 16384], svg_path, |text| accepted(Svg.parse_str(text, {}))),
+	document("svg nested groups", [32, 64, 128, 256, 512], svg_groups, |text| accepted(Svg.parse_fragment(text, {}))),
+	document("mathml fractions", [64, 128, 256, 512, 1024], mathml_fractions, |text| accepted(MathML.parse_str(text, {}))),
+	document("mathml nested roots", [32, 64, 128, 256, 512], mathml_roots, |text| accepted(MathML.parse_fragment(text, {}))),
+	Bench.workload({
+		name: "asciidoc duplicate section ids",
+		cases: [64, 128, 256, 512, 1024],
+		max_growth: Linear,
+		setup: |n| accepted(AsciiDoc.parse_str(Str.repeat("== Same\n\n", n), {})),
+		run: AsciiDoc.render_html,
+	}),
 	# The sample documents
 	Bench.scenario({ name: "json sample (CycloneDX SBOM)", setup: || sample_json, run: |text| JsonValue.parse_str(text, {}) }),
 	Bench.scenario({ name: "csv sample (orders export)", setup: || sample_csv, run: |text| CSV.parse_string_records(text, {}) }),
@@ -89,7 +114,18 @@ target = Star.suite([
 	Bench.scenario({ name: "qif sample (bank statement)", setup: || sample_qif, run: |text| QIF.parse_str(text, {}) }),
 ])
 
-## `[0, 1, …, n - 1]`.
+svg_path : U64 -> Str
+svg_path = |n| "<svg xmlns='http://www.w3.org/2000/svg'><path d='M0 0${Str.repeat("L1 2", n)}z'/></svg>"
+
+svg_groups : U64 -> Str
+svg_groups = |n| "${Str.repeat("<g>", n)}<circle r='1'/>${Str.repeat("</g>", n)}"
+
+mathml_fractions : U64 -> Str
+mathml_fractions = |n| "<math xmlns='http://www.w3.org/1998/Math/MathML'>${Str.repeat("<mfrac><mi>x</mi><mn>2</mn></mfrac>", n)}</math>"
+
+mathml_roots : U64 -> Str
+mathml_roots = |n| "${Str.repeat("<msqrt>", n)}<mi>x</mi>${Str.repeat("</msqrt>", n)}"
+
 indices : U64 -> List(U64)
 indices = |n| {
 	var $out = List.with_capacity(n)
@@ -234,3 +270,15 @@ expect OFX.parse_str(ofx_transactions(16), {}).is_ok()
 expect RocSyntax.parse_str(roc_definitions(16), {}).status == Complete
 expect AsciiDoc.parse_str(asciidoc_sections(16), {}).is_ok()
 expect Html.parse_fragment(html_items(16), {}).is_ok()
+
+expect Svg.parse_str(svg_path(16), {}).is_ok()
+expect Svg.parse_fragment(svg_groups(32), {}).is_ok()
+expect MathML.parse_str(mathml_fractions(16), {}).is_ok()
+expect MathML.parse_fragment(mathml_roots(32), {}).is_ok()
+expect JsonValue.parse_str(sample_json, {}).is_ok()
+expect CSV.parse_string_records(sample_csv, {}).is_ok()
+expect Yaml.parse_str(sample_yaml, {}).is_ok()
+expect Xml.parse_str(sample_svg, {}).is_ok()
+expect !Markdown.parse_str(sample_markdown, {}).is_empty()
+expect OFX.parse_str(sample_ofx, {}).is_ok()
+expect QIF.parse_str(sample_qif, {}).is_ok()
