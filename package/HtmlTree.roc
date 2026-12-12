@@ -2295,8 +2295,8 @@ body = |state, token| {
 				if name == "image" {
 					$s = problem($s, ImageStartTag, token.span.start)
 				}
-				adjusted = if (name == "image") { ..tag, name: "img" } else tag
-				$s = insert_tag($s, adjusted, MarkupCore.html_namespace, token.span, False)
+				void_tag = if (name == "image") { ..tag, name: "img" } else tag
+				$s = insert_tag($s, void_tag, MarkupCore.html_namespace, token.span, False)
 				if name == "hr" and HtmlContextRules.closes_p(name) and in_scope($s, "p", ButtonScope) {
 					$s = close_p($s)
 				}
@@ -3220,15 +3220,15 @@ special = HtmlContextRules.html_special
 
 expect {
 	parsed = HtmlTree.parse("<!doctype html><p>a<div>b</div>", False, {}, {})?
-	names(parsed.tree) == ["html", "head", "body", "p", "div"] and texts(parsed.tree) == ["a", "b"]
+	test_names(parsed.tree) == ["html", "head", "body", "p", "div"] and test_texts(parsed.tree) == ["a", "b"]
 }
 expect {
 	parsed = HtmlTree.parse("<ul><li>a<li>b</ul>", True, {}, {})?
-	names(parsed.tree) == ["html", "ul", "li", "li"] and parsed.diagnostics.is_empty()
+	test_names(parsed.tree) == ["html", "ul", "li", "li"] and parsed.diagnostics.is_empty()
 }
 expect {
 	parsed = HtmlTree.parse("<table><tr><td>a<td>b</table>", True, {}, {})?
-	names(parsed.tree) == ["html", "table", "tbody", "tr", "td", "td"]
+	test_names(parsed.tree) == ["html", "table", "tbody", "tr", "td", "td"]
 }
 expect {
 	parsed = HtmlTree.parse("<table>outside<tr><td>cell</td></tr></table>", True, {}, { recovery: Browser })?
@@ -3258,21 +3258,21 @@ expect {
 }
 expect {
 	parsed = HtmlTree.parse("<textarea>\n&lt;b&gt;</textarea><script>if (a < b) x='&amp;'</script>", True, {}, {})?
-	texts(parsed.tree) == ["<b>", "if (a < b) x='&amp;'"]
+	test_texts(parsed.tree) == ["<b>", "if (a < b) x='&amp;'"]
 }
 expect {
 	parsed = HtmlTree.parse("<b><i>x</b>y</i>", True, {}, { recovery: Browser })?
-	names(parsed.tree) == ["html", "b", "i", "i"] and texts(parsed.tree) == ["x", "y"] and !parsed.diagnostics.is_empty()
+	test_names(parsed.tree) == ["html", "b", "i", "i"] and test_texts(parsed.tree) == ["x", "y"] and !parsed.diagnostics.is_empty()
 }
 expect {
 	parsed = HtmlTree.parse("<template><table><tr><td>x</td></tr></table></template>", True, {}, {})?
-	names(parsed.tree) == ["html", "template", "table", "tbody", "tr", "td"]
+	test_names(parsed.tree) == ["html", "template", "table", "tbody", "tr", "td"]
 }
 expect HtmlTree.parse("<div/>", True, {}, {}).is_err()
 expect HtmlTree.parse("<div><span>x</span></div>", True, {}, { max_depth: 1 }).is_err()
 expect HtmlTree.parse("abc", True, {}, { max_source_bytes: 2 }).is_err()
 
-names = |tree| tree.nodes.keep_if(
+test_names = |tree| tree.nodes.keep_if(
 	|n| match n.kind {
 		Element(_) => True
 		_ => False
@@ -3284,7 +3284,7 @@ names = |tree| tree.nodes.keep_if(
 	},
 )
 
-texts = |tree| tree.nodes.keep_if(
+test_texts = |tree| tree.nodes.keep_if(
 	|n| match n.kind {
 		Text(_) => True
 		_ => False
@@ -3300,11 +3300,11 @@ expect HtmlTree.parse("<span/>x", True, {}, { max_diagnostics: 0 }).is_err()
 expect HtmlTree.parse("<div>\n<span>x</span></div>", True, {}, { max_depth: 1 }).map_err(|InvalidMarkup(e)| ((Diagnostic.line_column(e.location) ?? { line: 1, column: 1 }).line, (Diagnostic.line_column(e.location) ?? { line: 1, column: 1 }).column)) == Err((2, 1))
 expect {
 	p = HtmlTree.parse("a\u(0)b", True, {}, { recovery: Browser })?
-	texts(p.tree) == ["ab"] and !p.diagnostics.is_empty()
+	test_texts(p.tree) == ["ab"] and !p.diagnostics.is_empty()
 }
 expect {
 	p = HtmlTree.parse("<svg>a\u(0)b</svg>", True, {}, { recovery: Browser })?
-	texts(p.tree) == ["a\u(FFFD)b"]
+	test_texts(p.tree) == ["a\u(FFFD)b"]
 }
 expect HtmlTree.parse("<!--x--><!--y-->", True, {}, { max_nodes: 2 }).is_err()
 
@@ -3391,7 +3391,7 @@ expect {
 }
 expect {
 	p = HtmlTree.parse("<!doctype html><html></p><!--foo-->", False, {}, { recovery: Browser })?
-	names(p.tree) == ["html", "head", "body"]
+	test_names(p.tree) == ["html", "head", "body"]
 }
 expect {
 	p = HtmlTree.parse("<!doctype html><div></body><!--foo-->", False, {}, { recovery: Browser })?
@@ -3414,7 +3414,7 @@ special_at = |s, id| HtmlContextRules.special(namespace_class_at(s, id), name_at
 
 expect {
 	p = HtmlTree.parse("<select><div><i></div><option>option", True, {}, { recovery: Browser })?
-	names(p.tree).contains("div") and names(p.tree).contains("i")
+	test_names(p.tree).contains("div") and test_names(p.tree).contains("i")
 }
 expect {
 	p = HtmlTree.parse("<p><math><mi><p><h1>", True, {}, { recovery: Browser })?
@@ -3434,7 +3434,7 @@ expect {
 
 expect {
 	p = HtmlTree.parse("<table><script>foo</script><tr><td>x</table>", True, {}, {})?
-	texts(p.tree) == ["foo", "x"] and p.tree.roots.len() == 1
+	test_texts(p.tree) == ["foo", "x"] and p.tree.roots.len() == 1
 }
 expect HtmlTree.parse("<script/>", True, {}, {}).is_err()
 expect HtmlTree.parse("<table><script>foo", True, {}, { recovery: Browser }).is_ok()
@@ -3460,7 +3460,7 @@ expect {
 }
 expect {
 	p = HtmlTree.parse("<body><template><tr></tr><tbody><tr></tr></template>", False, {}, { recovery: Browser })?
-	names(p.tree).contains("template")
+	test_names(p.tree).contains("template")
 }
 
 expect {
@@ -3543,11 +3543,11 @@ expect {
 }
 expect {
 	p = HtmlTree.parse("<html a=b><template><col></col><html b=c><col></col></template>", False, {}, { recovery: Browser })?
-	p.tree.roots.len() == 1 and names(p.tree).contains("body")
+	p.tree.roots.len() == 1 and test_names(p.tree).contains("body")
 }
 expect {
 	p = HtmlTree.parse("<form><form>", True, { name: "template" }, { recovery: Browser })?
-	names(p.tree) == ["html", "form", "form"]
+	test_names(p.tree) == ["html", "form", "form"]
 }
 
 source_token : Tok.Token, List(U8) -> Try(MarkupCore.Token, [Empty])
@@ -3575,7 +3575,7 @@ expect HtmlTree.parse("", True, {}, { max_depth: 0, max_elements: 0 }).is_ok()
 expect HtmlTree.parse("<div/>", True, {}, { recovery: Browser, max_depth: 0 }).is_err()
 expect {
 	p = HtmlTree.parse("<head></head><template>Foo</template>", False, {}, { recovery: Browser })?
-	names(p.tree) == ["html", "head", "template", "body"]
+	test_names(p.tree) == ["html", "head", "template", "body"]
 }
 expect {
 	p = HtmlTree.parse("<div><svg><path><foreignObject><math></div>a", True, {}, { recovery: Browser })?

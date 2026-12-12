@@ -315,7 +315,7 @@ parse_processed = |processed| {
 			if raw_title.contains("{") or raw_title.contains("footnote:") or raw_title.contains("<<") or raw_title.contains("xref:") or has_attr(header_attrs, "doctitle") {
 				stored = store_header(parsed, raw_title, first.attrs, header_attrs)
 				stored_attrs = (render_node(stored.first() ?? empty_item)).attrs
-				refs = if (header_ref_independent(stored_attrs)) [] else identify_blocks(stored, { ids: Dict.empty(), refs: [], numbers: List.repeat(0, 6), examples: 0, figures: 0, tables: 0, toc: False }).state.refs
+				refs = if (header_ref_independent(stored_attrs)) [] else identify_blocks(stored, empty_identity).state.refs
 				header = prepare_header(stored_attrs, refs)
 				Ok({ title: header.html, blocks: if (parsed.is_empty() and header.state.footnotes.is_empty()) [] else stored })
 			} else {
@@ -441,8 +441,8 @@ list_marker = |text| {
 	}
 	if $roman > 0 and bytes.get($roman) == Ok(')') and (bytes.get($roman + 1) == Ok(' ') or bytes.get($roman + 1) == Ok('\t')) {
 		upper = bytes.take_first($roman).all(|b| b == 'I' or b == 'V' or b == 'X')
-		lower = bytes.take_first($roman).all(|b| b == 'i' or b == 'v' or b == 'x')
-		if upper or lower {
+		lower_case = bytes.take_first($roman).all(|b| b == 'i' or b == 'v' or b == 'x')
+		if upper or lower_case {
 			return { kind: "olist", level: 1, key: if (upper) "I)" else "i)", text: drop_text(text, $roman + 2).trim_start(), term: "" }
 		}
 	}
@@ -1277,7 +1277,10 @@ RenderNode : { context : Str, source : Str, title : Str, style : Str, id : Str, 
 # outside the caller's immutable source attribute lists.
 PreparedBlock := [Prepared({ node : RenderNode, view : AsciiDocAttributes.View, source_html : Str, title_html : Str, table_html : Str, number : Str, caption_number : Str, generated : Bool, blocks : List(PreparedBlock) })]
 
-IdentityState : { ids : Dict(Str, Bool), refs : List({ id : Str, text : Str }), numbers : List(U64), examples : U64, figures : U64, tables : U64, toc : Bool }
+IdentityState : { ids : Dict(Str, Bool), suffixes : Dict((Str, Str), U64), refs : List({ id : Str, text : Str }), numbers : List(U64), examples : U64, figures : U64, tables : U64, toc : Bool }
+
+empty_identity : IdentityState
+empty_identity = { suffixes: Dict.empty(), ids: Dict.empty(), refs: [], numbers: List.repeat(0, 6), examples: 0, figures: 0, tables: 0, toc: False }
 
 render_node : AsciiDoc.Block -> RenderNode
 render_node = |block| render_node_with_attributes(block, AsciiDocAttributes.flat(AsciiDocPreprocess.standard))
@@ -1343,10 +1346,16 @@ identify_blocks_cached = |blocks, state, cache, standard| {
 				base = generated_id_cached(node.title, node.attrs, view)
 				separator = if (cached_has_attribute(node.attrs, view, "idseparator")) cached_attribute(node.attrs, view, "idseparator") else "_"
 				$id = base
-				var $suffix = 2.U64
-				while $state.ids.contains($id) {
-					$id = "${base}${separator}${$suffix.to_str()}"
-					$suffix = $suffix + 1
+				if $state.ids.contains(base) {
+					# Used IDs never become free. Resume after the last collision
+					# for this prefix, still skipping explicit IDs in the way.
+					key = (base, separator)
+					var $suffix = $state.suffixes.get(key) ?? 2
+					while $state.ids.contains($id) {
+						$id = "${base}${separator}${$suffix.to_str()}"
+						$suffix = $suffix + 1
+					}
+					$state = { ..$state, suffixes: $state.suffixes.insert(key, $suffix) }
 				}
 				# Only an empty generated ID needs to be distinguished from an
 				# explicitly disabled section ID by the HTML renderer.
@@ -1427,8 +1436,8 @@ prepare_blocks_with_standard = |blocks, state, standard| {
 		}
 		if node.source != "" and ["paragraph", "list_item", "verse", "admonition", "quote", "example", "sidebar", "open"].contains(node.context) {
 			subs = if (cached_has_attribute(node.attrs, view, "subs")) cached_attribute(node.attrs, view, "subs") else "normal"
-			render_source = if (node.context == "list_item" and (node.source.starts_with("[x] ") or node.source.starts_with("[*] ") or node.source.starts_with("[ ] "))) drop_text(node.source, 4) else node.source
-			rendered = render_cached_inline(render_source, node.attrs, view, subs, $state)
+			inline_source = if (node.context == "list_item" and (node.source.starts_with("[x] ") or node.source.starts_with("[*] ") or node.source.starts_with("[ ] "))) drop_text(node.source, 4) else node.source
+			rendered = render_cached_inline(inline_source, node.attrs, view, subs, $state)
 			$state = rendered.state
 			$source_html = if (cached_attribute(node.attrs, view, "options").split_on(",").contains("hardbreaks") or cached_has_attribute(node.attrs, view, "hardbreaks-option") or cached_has_attribute(node.attrs, view, "hardbreaks")) rendered.html.replace_each("\n", "<br>\n") else rendered.html
 		}
@@ -1449,7 +1458,7 @@ prepare_blocks_with_standard = |blocks, state, standard| {
 					child_state = { dynamic_tags_possible, trusted_snapshot_token, trusted_snapshot_generation, snapshot_before, snapshot_after, emitted_footnotes: [], footnotes, note_index, indexed_note_count, refs, ref_index, indexed_ref_count, attributes, removed, snapshot, snapshot_index, tag_prefix }
 					lines = text.split_on("\n").map(|line| { text: line, attrs: inherited })
 					parsed = parse_blocks_cached(lines, 98, inherited_index.cache)
-					identified = identify_blocks_cached(parsed.blocks, { ids: refs.fold(Dict.empty(), |index, ref| index.insert(ref.id, True)), refs, numbers: List.repeat(0, 6), examples: 0, figures: 0, tables: 0, toc: False }, parsed.cache, standard)
+					identified = identify_blocks_cached(parsed.blocks, { ..empty_identity, ids: refs.fold(Dict.empty(), |index, ref| index.insert(ref.id, True)), refs }, parsed.cache, standard)
 					content = prepare_blocks_with_standard(identified.blocks, if (refs.len() == identified.state.refs.len()) child_state else AsciiDocInline.with_refs(child_state, identified.state.refs), standard)
 					prepared_blocks = if (identified.state.toc) attach_prepared_toc(content.blocks, content.blocks) else content.blocks
 					footer = footnote_footer_with(content.state, cell_nofootnotes, start)
@@ -1579,7 +1588,7 @@ render_document = |document| {
 	first_node = render_node(document.blocks.first() ?? empty_item)
 	document_id = attribute(first_node.attrs, "__document-id")
 	document_refs = if (document_id == "") [] else [{ id: document_id, text: attribute(first_node.attrs, "__document-reftext") }]
-	identified = identify_blocks(without_header_snapshots(document.blocks), { ids: if (document_id == "") Dict.empty() else Dict.empty().insert(document_id, True), refs: document_refs, numbers: List.repeat(0, 6), examples: 0, figures: 0, tables: 0, toc: False })
+	identified = identify_blocks(without_header_snapshots(document.blocks), { ..empty_identity, ids: if (document_id == "") Dict.empty() else Dict.empty().insert(document_id, True), refs: document_refs })
 	header = prepare_header(first_node.attrs, identified.state.refs)
 	initial = prepare_blocks(identified.blocks, header.state)
 	prepared = { blocks: if (identified.state.toc) attach_prepared_toc(initial.blocks, initial.blocks) else initial.blocks, state: initial.state }
@@ -2406,7 +2415,7 @@ expect {
 	source = "Before footnote:[Root before].\n\n[cols=\"a\"]\n|===\n|Outer before footnote:[Outer before].\n\n[cols=\"a\"]\n!===\n!Inner footnote:[Inner].\n!===\n\nOuter after footnote:[Outer after].\n|===\n\nAfter footnote:[Root after]."
 	match AsciiDoc.parse_str(source, AsciiDoc.Props.{}) {
 		Ok(doc) => {
-			identified = identify_blocks(doc.blocks, { ids: Dict.empty(), refs: [], numbers: List.repeat(0, 6), examples: 0, figures: 0, tables: 0, toc: False })
+			identified = identify_blocks(doc.blocks, empty_identity)
 			prepared = prepare_blocks(identified.blocks, AsciiDocInline.initial_state)
 			html = AsciiDoc.render_html(doc)
 			prepared.state.emitted_footnotes == [2, 3, 4] and [1.U64, 2, 3, 4, 5].all(|n| html.split_on("id=\"_footnotedef_${n.to_str()}\"").len() == 2)
@@ -2714,7 +2723,7 @@ expect {
 				node = render_node(doc.blocks.first() ?? empty_item)
 				flattened = node.attrs.map(|a| a)
 				legacy = { ..doc, blocks: [Rich({ ..node, attrs: flattened })].concat(doc.blocks.drop_first(1)) }
-				refs = identify_blocks(doc.blocks, { ids: Dict.empty(), refs: [], numbers: List.repeat(0, 6), examples: 0, figures: 0, tables: 0, toc: False }).state.refs
+				refs = identify_blocks(doc.blocks, empty_identity).state.refs
 				typed_header = prepare_header(node.attrs, refs)
 				manual_header = prepare_header(flattened, refs)
 				$same = $same and typed_header.html == manual_header.html and typed_header.state.attributes == manual_header.state.attributes and typed_header.state.removed == manual_header.state.removed and typed_header.state.footnotes == manual_header.state.footnotes and AsciiDoc.render_html(doc) == AsciiDoc.render_html(legacy)
@@ -2734,7 +2743,7 @@ expect {
 	stored = store_header([rich("section", "", "{__header-final:x}", "", "", source, [], 1)], "{x}", source, source)
 	node = render_node(stored.first() ?? empty_item)
 	flat = [Rich({ ..node, attrs: node.attrs.map(|a| a) })]
-	initial = { ids: Dict.empty(), refs: [], numbers: List.repeat(0, 6), examples: 0, figures: 0, tables: 0, toc: False }
+	initial = empty_identity
 	typed = identify_blocks(stored, initial)
 	legacy = identify_blocks(flat, initial)
 	typed.state == legacy.state and (prepared_node(typed.blocks.first())).id == (prepared_node(legacy.blocks.first())).id and AsciiDocAttributes.header_parts(node.attrs).is_ok()
@@ -2757,7 +2766,7 @@ expect {
 		match AsciiDoc.parse_str(source, AsciiDoc.Props.{}) {
 			Ok(doc) => {
 				attrs = render_node(doc.blocks.first() ?? empty_item).attrs
-				refs = identify_blocks(doc.blocks, { ids: Dict.empty(), refs: [], numbers: List.repeat(0, 6), examples: 0, figures: 0, tables: 0, toc: False }).state.refs
+				refs = identify_blocks(doc.blocks, empty_identity).state.refs
 				full = prepare_header(attrs, refs)
 				$same = $same and doc.title == full.html
 				if header_ref_independent(attrs) {
@@ -3164,6 +3173,12 @@ expect match AsciiDoc.parse_str("----\ninclude::part.rb[indent=0]\n----", { expa
 
 # Verbatim blocks expand tabs from their own `tabsize`, or the document's
 # when they have none. Zero, a negative number or text disables it.
+expect {
+	source = "== Same\n\n[#_same_2]\n== Other\n\n== Same\n\n=== Same\n\n== Same"
+	html = render_source(source)
+	["_same", "_same_2", "_same_3", "_same_4", "_same_5"].all(|id| html.split_on("id=\"${id}\"").len() == 2)
+}
+
 render_source : Str -> Str
 render_source = |source| AsciiDoc.parse_str(source, {}).map_ok(AsciiDoc.render_html) ?? "error"
 

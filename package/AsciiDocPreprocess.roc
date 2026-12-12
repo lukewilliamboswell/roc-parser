@@ -159,7 +159,7 @@ process_lines = |input_lines, path, attributes, options, stack, depth, file, con
 		offset = input_line.offset
 		text = input_line.text
 		var $definition_text = ""
-		active = $conditions.all(|condition| condition.enabled)
+		active = $conditions.all(|branch| branch.enabled)
 		# Track comment blocks for lint metadata without changing the ordinary
 		# preprocessor's directive or attribute handling. Delimiters may have
 		# any number of slashes >= 4; listing/literal includes remain active.

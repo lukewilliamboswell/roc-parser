@@ -119,7 +119,7 @@ ConstructorContext :: { parent : MarkupCore.Name, attributes : HtmlValidate.Attr
 TableMode : [Body, Table, Section, Row, Colgroup]
 
 classification = |element| match element.namespace {
-	Uri(uri) => Rules.namespace_class(uri)
+	Uri(ns) => Rules.namespace_class(ns)
 	NoNamespace => OtherNamespace
 }
 

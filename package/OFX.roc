@@ -177,8 +177,8 @@ collect_bytes = |bytes, props| {
 			Item(StatementStart(context)) => {
 				$current = empty_statement(context)
 			}
-			Item(Transaction(transaction)) => {
-				$current = { ..$current, transactions: $current.transactions.append(transaction) }
+			Item(Transaction(entry)) => {
+				$current = { ..$current, transactions: $current.transactions.append(entry) }
 			}
 			Item(LedgerBalance(balance)) => {
 				$current = { ..$current, ledger_balance: Ok(balance) }

@@ -1819,9 +1819,6 @@ InlineDelim : { char : U8, length : U64, count : U64, can_open : Bool, can_close
 ## depth of the links and images resolved after it.
 InlineBracket : { item : U64, start : U64, image : Bool, sequence : U64, depth : U64 }
 
-## A maximal run of backticks in the input.
-TickRun : { start : U64, len : U64 }
-
 parse_inline_bytes : Parser.Utf8.Bytes -> List(Markdown.Inline)
 parse_inline_bytes = |input| {
 	parse_inlines_with_refs(Dict.empty(), input)
@@ -1961,7 +1958,7 @@ scan_inlines = |input, refs| {
 		} else if byte == '`' {
 			run_end = skip_byte_run(input, $pos, '`')
 			count = run_end - $pos
-			match find_closing_ticks(ticks, run_end, count) {
+			match ticks.get($pos) {
 				Ok(close) => {
 					content = normalize_code_span(input.sublist({ start: run_end, len: close - run_end }))
 					$items = flush_chars($items, $text).append(Node(InlineCode(bytes_to_str(content))))
@@ -2558,8 +2555,10 @@ merge_text_nodes = |nodes| {
 backtick : Parser.Utf8.ByteClass
 backtick = Parser.Utf8.ByteClass.from_bytes(['`'])
 
-## All maximal backtick runs, sorted by length and then position.
-backtick_runs : List(U8) -> List(TickRun)
+## Map each possible opener to the nearest later run of the same length.
+## A backslash can escape the first tick of a run. Only the remaining ticks
+## open a span in that case, but a closing run always uses its full length.
+backtick_runs : List(U8) -> Dict(U64, U64)
 backtick_runs = |input| {
 	var $runs = []
 	var $index = Parser.Utf8.find_any(input, 0, backtick)
@@ -2568,46 +2567,29 @@ backtick_runs = |input| {
 		$runs = $runs.append({ start: $index, len: end - $index })
 		$index = Parser.Utf8.find_any(input, end, backtick)
 	}
-	if $runs.len() < 2 {
-		return $runs
-	}
-	$runs.sort_with(
-		|a, b| {
-			if a.len < b.len {
-				Before
-			} else if a.len > b.len {
-				After
-			} else if a.start < b.start {
-				Before
-			} else if a.start > b.start {
-				After
-			} else {
-				Same
+	var $next = Dict.empty()
+	var $pairs = Dict.empty()
+	var $remaining = $runs.len()
+	while $remaining > 0 {
+		$remaining = $remaining - 1
+		run = $runs.get($remaining) ?? break
+		match $next.get(run.len) {
+			Ok(close) => {
+				$pairs = $pairs.insert(run.start, close)
 			}
-		},
-	)
-}
-
-## The start of the first maximal backtick run of exactly `count` backticks
-## that starts at or after `from`.
-find_closing_ticks : List(TickRun), U64, U64 -> Try(U64, [NotFound])
-find_closing_ticks = |runs, from, count| {
-	# Binary search for the first run not ordered before (count, from).
-	var $low = 0
-	var $high = runs.len()
-	while $low < $high {
-		middle = ($low + $high) // 2
-		run = runs.get(middle) ?? { start: 0, len: 0 }
-		if run.len < count or (run.len == count and run.start < from) {
-			$low = middle + 1
-		} else {
-			$high = middle
+			Err(_) => {}
 		}
+		if run.len > 1 and run.start > 0 and byte_at(input, run.start - 1) == '\\' {
+			match $next.get(run.len - 1) {
+				Ok(close) => {
+					$pairs = $pairs.insert(run.start + 1, close)
+				}
+				Err(_) => {}
+			}
+		}
+		$next = $next.insert(run.len, run.start)
 	}
-	match runs.get($low) {
-		Ok(run) if run.len == count => Ok(run.start)
-		_ => Err(NotFound)
-	}
+	$pairs
 }
 
 ## Line endings become spaces; one leading and one trailing space are removed
@@ -3965,6 +3947,9 @@ expect inline_test("``foo`bar``") == [InlineCode("foo`bar")]
 expect inline_test("`a``b`` c") == [Text("`a"), InlineCode("b"), Text(" c")]
 expect inline_test("` `` `") == [InlineCode("``")]
 expect inline_test("`foo\nbar`") == [InlineCode("foo bar")]
+
+expect inline_test("\\``a`") == [Text("`"), InlineCode("a")]
+expect inline_test("`a\\`") == [InlineCode("a\\")]
 
 # Backslash escapes and entity references decode to text.
 expect inline_test("\\*not emphasis\\* \\a") == [Text("*not emphasis* \\a")]

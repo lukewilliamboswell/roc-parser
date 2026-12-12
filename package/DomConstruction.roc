@@ -142,7 +142,7 @@ ConstructionContext :: { parent : MarkupCore.Name, scripting : Bool, scopes : Ru
 
 html = |name| name.namespace == Uri(MarkupCore.html_namespace)
 
-repair = |context, child, rule| Err(Repair({ rule, parent: context.parent, child }))
+repair = |context, child, reason| Err(Repair({ rule: reason, parent: context.parent, child }))
 
 descend = |context, child| {
 	is_html = html(child)
