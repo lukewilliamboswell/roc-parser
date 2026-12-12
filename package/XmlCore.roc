@@ -1,3 +1,4 @@
+import InputCapacity
 import DiagnosticOwnership
 import Diagnostic
 import XmlTypes
@@ -1035,7 +1036,6 @@ build_element = |src, bytes, limits, r, name, attributes| {
 	var $elements = r.elements
 	var $pos = r.pos
 	while True {
-		count = $nodes.len()
 		match scan(src, bytes, limits.namespaces, $pos)? {
 			TextUntil(text, pos) => {
 				$nodes = $nodes.append(Text(text))
@@ -1048,7 +1048,7 @@ build_element = |src, bytes, limits, r, name, attributes| {
 					end_tag = read_end_tag(src, bytes, at, $range)?
 					match $open.last() {
 						Err(_) => {
-							children = if ($nodes.capacity() > count + count // 4) $nodes.release_excess_capacity() else $nodes
+							children = InputCapacity.finish($nodes)
 							node = Element({ name: $name, attributes: $attributes, children })
 							closed = outer.is_empty()
 							return Ok({ node, cursor: { ..r, pos: end_tag.pos, open: outer, closed, start: no_start, at, elements: $elements } })
@@ -1068,15 +1068,9 @@ build_element = |src, bytes, limits, r, name, attributes| {
 				} else {
 					check_start(limits, r.open.len() + $open.len(), $elements, at)?
 					tag = parse_start_tag(src, bytes, at, limits.attributes)?
-					# For a wide element, estimate how many more children fit in the
-					# remaining bytes from the mean size seen so far. Bound each growth
-					# to 2-4x the full list, even for an uneven or malformed document.
-					if count >= 32 and count == $nodes.capacity() and $open.is_empty() {
-						mean_bytes = ($pos - r.pos) // count
-						extra = U64.min(limits.elements - $elements, (bytes.len() - $pos) // mean_bytes)
-						if extra >= count {
-							$nodes = $nodes.reserve(U64.min(extra, 3 * count))
-						}
+					if $open.is_empty() {
+						limit = $nodes.len().plus_saturated(limits.elements - $elements)
+						$nodes = InputCapacity.grow($nodes, $pos - r.pos, bytes.len() - r.pos, limit)
 					}
 					$elements = $elements + 1
 					$pos = tag.pos
@@ -1375,15 +1369,16 @@ build_with = |src, bytes, limits, r, context, first, on_start, on_text, on_end| 
 							Ok(tag) => tag
 							Err(failure) => return Unread(failure)
 						}
-					ended = on_end($context, $current, copy_from($nodes, $first_child))
-					$context = ended.context
 					match $frames.last() {
 						Err(_) => {
+							ended = on_end($context, $current, InputCapacity.finish($nodes))
 							closed = outer.is_empty()
-							return Built({ node: ended.node, context: $context, cursor: { ..r, pos: end_tag.pos, open: outer, closed, start: no_start, at, elements: $elements } })
+							return Built({ node: ended.node, context: ended.context, cursor: { ..r, pos: end_tag.pos, open: outer, closed, start: no_start, at, elements: $elements } })
 						}
 
 						Ok(parent) => {
+							ended = on_end($context, $current, copy_from($nodes, $first_child))
+							$context = ended.context
 							$frames = $frames.drop_last(1)
 							$nodes = truncate($nodes, $first_child).append(ended.node)
 							$current = parent.open
@@ -1407,6 +1402,10 @@ build_with = |src, bytes, limits, r, context, first, on_start, on_text, on_end| 
 							Ok(value) => value
 							Err(error) => return Rejected(error, at)
 						}
+					if $frames.is_empty() {
+						limit = $nodes.len().plus_saturated(limits.elements - $elements)
+						$nodes = InputCapacity.grow($nodes, $pos - r.pos, bytes.len() - r.pos, limit)
+					}
 					$elements = $elements + 1
 					$pos = tag.pos
 					if tag.empty {
