@@ -504,7 +504,11 @@ def fuzz_run(binary: Path, seconds: float, seed: int, output_dir: Path, target: 
 
 
 def campaign(args, executable: Path) -> int:
-    raw = build(args.roc, args.parser_root, args.output_dir, "yaml-raw")
+    if args.parser_root == ROOT:
+        subprocess.run([str(ROOT / "scripts/fuzz.roc"), "build", "yaml-raw"], cwd=ROOT, check=True)
+        raw = ROOT / ".roc-parser-tmp/fuzz/bin/Text"
+    else:
+        raw = build(args.roc, args.parser_root, args.output_dir, "yaml-raw")
     if args.smoke:
         results = [fuzz_run(raw, 0, args.seed, args.output_dir, "yaml-raw", True)]
         write_json(args.output_dir / "campaign.json", {"metadata": metadata(args.roc, args.parser_root, executable), "fuzz": results})

@@ -50,14 +50,16 @@ mkdir -p ~/.local/bin
 install -m 755 blueprint-aarch64-darwin-0.15.0 ~/.local/bin/blueprint
 ----
 
-Run commands from the repository root with `ROC` unset. Blueprint prepares
-Roc 0.1.0 as `roc-stable` for orchestration and fetches the locked tools.
-The package, examples and fuzz suites use `roc` from your `PATH`.
+Run commands from the repository root with `ROC` and `ROC_FUZZ` unset.
+Blueprint fetches the locked tools and provides Roc 0.1.0 as `roc-stable`
+for scripts and fuzz suites. The package, examples and benchmarks use `roc`
+from your `PATH`.
 
 The default check needs no Nix or reference parsers. Nix supplies the
 xref:benchmarks.adoc#benchmarks-blueprint[comparison toolchains] and the
-optional `oracle-ruby` shell. AsciiDoc comparisons need Ruby 3.4 or newer
-and RubyGems.
+optional `oracle-ruby` shell. Use Ruby 3.4 with RubyGems for AsciiDoc.
+Earlier runtimes can parse `1.e2` differently, and Ruby 4 no longer bundles
+the logger that the pinned Asciidoctor gem requires.
 
 == Repository map
 
@@ -127,9 +129,13 @@ xref:benchmarks.adoc#benchmarks-growth[scaling results].
 Cross-language comparisons run locally. Use `conformance`, `markup`,
 `asciidoc`, `roc-syntax`, `bench` or `bench-quick` with `blueprint run`.
 To run the optional harness tests against installed reference parsers, set
-the following flag outside CI. On macOS with Homebrew Python 3.13, run
-`export PATH="$(brew --prefix python@3.13)/libexec/bin:$PATH"` first so
-`python3` can install the pinned Quiffen release.
+the following flag outside CI. Use Python 3.13 to install the pinned Quiffen
+release. On macOS with Homebrew, put that version first on your path.
+
+[source,sh]
+----
+export PATH="$(brew --prefix python@3.13)/libexec/bin:$PATH"
+----
 
 [source,sh]
 ----

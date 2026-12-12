@@ -10,10 +10,15 @@ xref:contributing.adoc#contributing[Contributing to roc-parser].
 [#maintaining-compiler]
 == Compiler and nightly
 
-The package, examples and fuzz targets use the compiler on `PATH` as `roc`.
-`compiler.yml` resolves one nightly for each CI, release or scheduled fuzz
-run. The shared `setup-roc-nightly` action verifies the archive size and
-SHA-256 on each runner.
+The package, examples and benchmarks use the compiler on `PATH` as `roc`.
+`compiler.yml` resolves one nightly for each CI or release run. The shared
+`setup-roc-nightly` action verifies the archive size and SHA-256 on each runner.
+
+Blueprint provides Roc 0.1.0 as `roc-stable` for scripts and fuzz targets.
+The December 9 nightly crashes in `spec_constr` when instrumenting the XML
+and Records suites. To test a candidate compiler, run
+`blueprint run fuzz -- smoke all --runs 16 --roc /path/to/roc`. Verify all
+suites before changing the pin.
 
 Automatic selection follows the latest
 https://github.com/roc-lang/nightlies/releases[Roc nightly] with two exceptions.

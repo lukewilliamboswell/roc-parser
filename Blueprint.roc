@@ -12,10 +12,9 @@
 #     blueprint run bench           # the full comparison (Nix)
 #     blueprint tasks               # every task
 #
-# The package compiler is never pinned here. Every task that builds or tests
-# the package expects `roc` of the machine, which in CI is the nightly that
-# roc-automation/actions/setup-roc-nightly installs. Roc orchestration uses the separate fixed
-# `roc-stable` compiler; Python remains for independent parser harnesses.
+# The package, examples and benchmarks use the machine's `roc`. CI installs
+# it with roc-automation/actions/setup-roc-nightly. Scripts and property
+# suites use the pinned `roc-stable` compiler.
 #
 # Zig 0.17.0 builds the compiler's own parser as the RocSyntax oracle. It is
 # downloaded and checked against Blueprint.lock for the local oracle task.
@@ -60,6 +59,7 @@ config = [
 			]),
 		],
 	),
+	Environment("properties", [Extend("tooling"), Expect(["git"])]),
 	Environment("package", [Extend("tooling"), Programs([Fetch("blueprint-sbom", Recipes.file("https://github.com/lukewilliamboswell/roc-blueprint/releases/download/0.15.0/blueprint-sbom-{system}-0.15.0")), Fetch("roc-policy", Recipes.file("https://github.com/lukewilliamboswell/roc-automation/releases/download/tools-0.14.0/roc-policy-{system}")), Fetch("release-package", Recipes.file("https://github.com/lukewilliamboswell/roc-automation/releases/download/tools-0.14.0/release-package-{system}"))]), Expect(["blueprint", "roc", "python3", "openssl", "git", "rm", "mkdir", "cp", "tar", "unzip", "zip", "chmod", "touch", "env"])]),
 	# The reference implementations the checks compare with. The Python
 	# oracles and the Asciidoctor gem are pinned by scripts/ and installed
@@ -80,8 +80,8 @@ config = [
 	# Native checks and explicit local comparison tasks.
 	Task("test", [Use("package"), Run(["scripts/test_package.roc"])]),
 	Task("scaling", [Use("package"), Run(["scripts/scaling.roc"])]),
-	Task("fuzz-smoke", [Use("package"), Run(["scripts/fuzz.roc", "smoke"])]),
-	Task("fuzz", [Use("package"), Run(["scripts/fuzz.roc"])]),
+	Task("fuzz-smoke", [Use("properties"), Run(["scripts/fuzz.roc", "smoke", "--runs", "16"])]),
+	Task("fuzz", [Use("properties"), Run(["scripts/fuzz.roc"])]),
 	Task("automation-tests", [Use("package"), Run(["scripts/test_automation.roc"])]),
 	Task("literals", [Use("package"), Run(["scripts/check_literals.roc"])]),
 	Task("generate", [Use("package"), Run(["scripts/generate.roc"])]),

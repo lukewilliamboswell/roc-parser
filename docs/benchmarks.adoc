@@ -155,7 +155,7 @@ The local `results.json` records source and input hashes, compiler, hardware
 and samples. Rerun the measurements after changing Roc.
 
 To refresh references, install the Go, Rust and Python toolchains, Ruby 3.4
-or newer, and Zig 0.17.0 for the pinned compiler parser. `blueprint shell`
+and Zig 0.17.0 for the pinned compiler parser. `blueprint shell`
 provides Zig. `--python` selects an existing interpreter with the standard
 comparator pins. Markup references use a separate virtual environment.
 `--reference-cache-dir` selects the shared measurement cache.
