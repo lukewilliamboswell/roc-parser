@@ -33,7 +33,7 @@ JsonStream :: [].{
 	## Configure the private framing core with a format-owned record parser.
 	Decoder(value) : Streaming.Decoder(State(value), value, [InvalidJsonValue(Error)])
 	decoder : Props, ParseRecord(value) -> Decoder(value)
-	decoder = |props, parse| Streaming.decoder({ initial_state: new_state(props, parse), step: |state, bytes, end| Streaming.map_step_error(advance(state, bytes, end), |error| InvalidJsonValue(error)), errors: props.errors })
+	decoder = |props, parse| Streaming.decoder({ initial_state: new_state(), step: |state, bytes, end| Streaming.map_step_error(advance(props, parse, state, bytes, end), |error| InvalidJsonValue(error)), errors: props.errors })
 
 	## Configure compact NDJSON or array output with bounded output chunks.
 	Encoder(value) : Streaming.Encoder(Writer(value), value, WriteError)
@@ -42,17 +42,16 @@ JsonStream :: [].{
 
 }
 
-new_state : JsonStream.Props, ParseRecord(value) -> State(value)
-new_state = |props, parse| { props, parse, offset: 0, record_offset: 0, phase: Start, record: [], workspace: Box.box(JsonWorkspace.empty()), number: 1, line: 1, column: 1, record_line: 1, record_column: 1, previous_cr: False, string: False, escape: False, stack: [], comment: Normal, bom: 0, utf8_remaining: 0, utf8_low: 0x80, utf8_high: 0xBF }
+State(value) : { scanner : Scanner, workspace : JsonWorkspace(value) }
 
-State(value) : {
-	parse : ParseRecord(value),
+new_state : () -> State(value)
+new_state = || { workspace: JsonWorkspace.empty(), scanner: { offset: 0, record_offset: 0, phase: Start, record: [], number: 1, line: 1, column: 1, record_line: 1, record_column: 1, previous_cr: False, string: False, escape: False, stack: [], comment: Normal, bom: 0, utf8_remaining: 0, utf8_low: 0x80, utf8_high: 0xBF } }
+
+Scanner : {
 	offset : U64,
 	record_offset : U64,
-	props : JsonStream.Props,
 	phase : [Start, First, Next, End, Bom],
 	record : List(U8),
-	workspace : Box(JsonWorkspace(value)),
 	number : U64,
 	line : U64,
 	column : U64,
@@ -69,10 +68,10 @@ State(value) : {
 	utf8_high : U8,
 }
 
-problem : State(value), JsonStream.Problem -> JsonStream.Error
+problem : Scanner, JsonStream.Problem -> JsonStream.Error
 problem = |state, detail| Diagnostic.{ location: Text({ offset: state.record_offset + state.record.len(), line: state.line, column: state.column }), path: [Record(state.number)], problem: detail }
 
-move : State(value), U8 -> State(value)
+move : Scanner, U8 -> Scanner
 move = |state, byte| {
 	if byte == '\r' {
 		{ ..state, line: state.line + 1, column: 1, previous_cr: True }
@@ -109,7 +108,7 @@ utf8_next = |remaining, low, high, byte| {
 	Err(InvalidUtf8)
 }
 
-utf8 : State(value), U8 -> Try(State(value), JsonStream.Error)
+utf8 : Scanner, U8 -> Try(Scanner, JsonStream.Error)
 utf8 = |state, byte| match utf8_next(state.utf8_remaining, state.utf8_low, state.utf8_high, byte) {
 	Err(_) => Err(problem(state, InvalidUtf8))
 	Ok(validated) => Ok({ ..state, utf8_remaining: validated.remaining, utf8_low: validated.low, utf8_high: validated.high })
@@ -118,7 +117,7 @@ utf8 = |state, byte| match utf8_next(state.utf8_remaining, state.utf8_low, state
 whitespace : U8 -> Bool
 whitespace = |byte| byte == ' ' or byte == '\t' or byte == '\r' or byte == '\n'
 
-reset : State(value) -> State(value)
+reset : Scanner -> Scanner
 reset = |state| { ..state, record: [], number: state.number + 1, stack: [], string: False, escape: False, comment: Normal, record_line: state.line, record_column: state.column }
 
 # Recovery decisions depend on typed resource failures, never display prose.
@@ -128,17 +127,13 @@ limit_error = |detail| match detail {
 	_ => False
 }
 
-record_result : State(value), U64 -> Streaming.Step(State(value), value, JsonStream.Error)
-record_result = |state, consumed| {
-	# Move the workspace out before parsing; retaining a second reference would
-	# force its growing buffers to copy instead of reusing their capacity.
-	workspace = state.workspace
-	base = { ..state, workspace: Box.box(JsonWorkspace.empty()) }
+record_result : JsonStream.Props, ParseRecord(value), State(value), U64 -> Streaming.Step(State(value), value, JsonStream.Error)
+record_result = |props, parse, state, consumed| {
+	base = state.scanner
 	text = Str.from_utf8(base.record) ?? ""
-	options = if (base.props.framing == Array) { ..base.props.json, bom: False } else base.props.json
-	parse = base.parse
-	parsed = parse(text, options, Box.unbox(workspace))
-	next = { ..reset(base), record_offset: base.offset + consumed, workspace: Box.box(parsed.workspace) }
+	options = if (props.framing == Array) { ..props.json, bom: False } else props.json
+	parsed = parse(text, options, state.workspace)
+	next = { scanner: { ..reset(base), record_offset: base.offset }, workspace: parsed.workspace }
 	match parsed.result {
 		Ok(value) => { state: next, consumed, outcome: Item(value) }
 		Err(InvalidJsonValue(error)) => {
@@ -147,7 +142,7 @@ record_result = |state, consumed| {
 				_ => crash "JSON record parser must retain its source position"
 			}
 			located = Diagnostic.{ location: Text({ offset: base.record_offset + position.offset, line: base.record_line + position.line - 1, column: position.column + if (position.line == 1) base.record_column - 1 else 0 }), path: [Record(base.number)].concat(error.path), problem: error.problem }
-			{ state: next, consumed, outcome: if (base.props.framing == Ndjson and !limit_error(error.problem)) RecordError(located) else Failed(located) }
+			{ state: next, consumed, outcome: if (props.framing == Ndjson and !limit_error(error.problem)) RecordError(located) else Failed(located) }
 		}
 	}
 }
@@ -187,29 +182,40 @@ ascii_run_end = |bytes, start, string| {
 	}
 }
 
-advance : State(value), List(U8), Streaming.InputEnd -> Streaming.Step(State(value), value, JsonStream.Error)
-advance = |state, bytes, end| {
-	result = if (state.props.framing == Ndjson) ndjson_step(state, bytes, end) else array_step(state, bytes, end)
-	{ ..result, state: { ..result.state, offset: result.state.offset + result.consumed } }
+# Keep the record parser's workspace out of the byte scanner. Only a
+# complete record consumes and returns its reusable buffers.
+FrameStep : { state : Scanner, consumed : U64, outcome : [Record, NeedInput, Failed(JsonStream.Error), Done] }
+
+advance : JsonStream.Props, ParseRecord(value), State(value), List(U8), Streaming.InputEnd -> Streaming.Step(State(value), value, JsonStream.Error)
+advance = |props, parse, initial, bytes, end| {
+	result = if (props.framing == Ndjson) ndjson_step(props, initial.scanner, bytes, end) else array_step(props, initial.scanner, bytes, end)
+	consumed = result.consumed
+	state = { scanner: { ..result.state, offset: result.state.offset + consumed }, workspace: initial.workspace }
+	match result.outcome {
+		Record => record_result(props, parse, state, consumed)
+		NeedInput => { state, consumed, outcome: NeedInput }
+		Failed(error) => { state, consumed, outcome: Failed(error) }
+		Done => { state, consumed, outcome: Done }
+	}
 }
 
 # Separate framing loops keep format selection outside the byte hot path.
-ndjson_step : State(value), List(U8), Streaming.InputEnd -> Streaming.Step(State(value), value, JsonStream.Error)
-ndjson_step = |initial, bytes, end| {
+ndjson_step : JsonStream.Props, Scanner, List(U8), Streaming.InputEnd -> FrameStep
+ndjson_step = |props, initial, bytes, end| {
 	var $state = initial
 	var $index = 0.U64
 	while $index < bytes.len() {
 		byte = bytes.get($index) ?? 0
 		if $state.utf8_remaining == 0 and byte < 0x80 and byte != '\r' and byte != '\n' {
 			run_end = ascii_run_end(bytes, $index, False)
-			len = U64.min(run_end - $index, $state.props.max_record_bytes - U64.min($state.record.len(), $state.props.max_record_bytes))
+			len = U64.min(run_end - $index, props.max_record_bytes - U64.min($state.record.len(), props.max_record_bytes))
 			if $state.record.is_empty() and len > 0 {
-				$state = { ..$state, record: List.with_capacity(U64.min($state.props.max_record_bytes, U64.max(32, len))) }
+				$state = { ..$state, record: List.with_capacity(U64.min(props.max_record_bytes, U64.max(32, len))) }
 			}
 			$state = { ..$state, record: $state.record.append_sublist(bytes, { start: $index, len }), column: $state.column + len, previous_cr: False }
 			$index = $index + len
 			if $index < run_end {
-				return { state: $state, consumed: $index, outcome: Failed(problem($state, LimitExceeded({ resource: RecordBytes, max: $state.props.max_record_bytes, observed: AtLeast(($state.props.max_record_bytes) + 1) }))) }
+				return { state: $state, consumed: $index, outcome: Failed(problem($state, LimitExceeded({ resource: RecordBytes, max: props.max_record_bytes, observed: AtLeast((props.max_record_bytes) + 1) }))) }
 			}
 		} else {
 			if byte >= 0x80 or $state.utf8_remaining > 0 {
@@ -224,12 +230,12 @@ ndjson_step = |initial, bytes, end| {
 				$state = move($state, byte)
 				$index = $index + 1
 				if !$state.record.all(whitespace) {
-					return record_result($state, $index)
+					return { state: $state, consumed: $index, outcome: Record }
 				}
 				$state = { ..$state, record: [], record_offset: $state.offset + $index, record_line: $state.line, record_column: $state.column }
 			} else {
-				if $state.record.len() >= $state.props.max_record_bytes {
-					return { state: $state, consumed: $index, outcome: Failed(problem($state, LimitExceeded({ resource: RecordBytes, max: $state.props.max_record_bytes, observed: AtLeast(($state.props.max_record_bytes) + 1) }))) }
+				if $state.record.len() >= props.max_record_bytes {
+					return { state: $state, consumed: $index, outcome: Failed(problem($state, LimitExceeded({ resource: RecordBytes, max: props.max_record_bytes, observed: AtLeast((props.max_record_bytes) + 1) }))) }
 				}
 				$state = move({ ..$state, record: $state.record.append(byte) }, byte)
 				$index = $index + 1
@@ -243,7 +249,7 @@ ndjson_step = |initial, bytes, end| {
 		return { state: $state, consumed: $index, outcome: Failed(problem($state, IncompleteUtf8)) }
 	}
 	if !$state.record.all(whitespace) {
-		return record_result($state, $index)
+		return { state: $state, consumed: $index, outcome: Record }
 	}
 	{ state: $state, consumed: $index, outcome: Done }
 }
@@ -284,31 +290,30 @@ ArrayScan : {
 	utf8_high : U8,
 }
 
-pack_array : State(value), ArrayScan -> State(value)
+pack_array : Scanner, ArrayScan -> Scanner
 pack_array = |base, scanner| { ..base, phase: scanner.phase, line: scanner.line, column: scanner.column, record_line: scanner.record_line, record_column: scanner.record_column, record_offset: scanner.record_offset, previous_cr: scanner.previous_cr, string: scanner.string, escape: scanner.escape, stack: scanner.stack, comment: scanner.comment, bom: scanner.bom, utf8_remaining: scanner.utf8_remaining, utf8_low: scanner.utf8_low, utf8_high: scanner.utf8_high }
 
-array_problem : State(value), ArrayScan, U64, JsonStream.Problem -> JsonStream.Error
+array_problem : Scanner, ArrayScan, U64, JsonStream.Problem -> JsonStream.Error
 array_problem = |base, scanner, index, detail| Diagnostic.{ location: Text({ offset: base.offset + index, line: scanner.line, column: scanner.column }), path: [Record(base.number)], problem: detail }
 
-array_step : State(value), List(U8), Streaming.InputEnd -> Streaming.Step(State(value), value, JsonStream.Error)
-array_step = |initial, bytes, end| {
+array_step : JsonStream.Props, Scanner, List(U8), Streaming.InputEnd -> FrameStep
+array_step = |props, initial, bytes, end| {
 	# Keep the growing buffer out of the scanner. It only needs the length,
 	# and retaining another reference would copy the prefix on every chunk.
 	prefix = initial.record
-	step = scan_array({ ..initial, record: [] }, bytes, end, prefix.len())
+	step = scan_array(props, { ..initial, record: [] }, bytes, end, prefix.len())
 	state = step.state
 	consumed = step.consumed
 	match step.outcome {
-		Record(start) => record_result({ ..state, record: capture_record(prefix, bytes, start, consumed - 1) }, consumed)
+		Record(start) => { state: { ..state, record: capture_record(prefix, bytes, start, consumed - 1) }, consumed, outcome: Record }
 		NeedInput(start) => { state: { ..state, record: capture_record(prefix, bytes, start, consumed) }, consumed, outcome: NeedInput }
 		Failed(error) => { state, consumed, outcome: Failed(error) }
 		Done => { state, consumed, outcome: Done }
 	}
 }
 
-scan_array : State(value), List(U8), Streaming.InputEnd, U64 -> { state : State(value), consumed : U64, outcome : [Record(U64), NeedInput(U64), Failed(JsonStream.Error), Done] }
-scan_array = |initial, bytes, end, prefix_len| {
-	props = initial.props
+scan_array : JsonStream.Props, Scanner, List(U8), Streaming.InputEnd, U64 -> { state : Scanner, consumed : U64, outcome : [Record(U64), NeedInput(U64), Failed(JsonStream.Error), Done] }
+scan_array = |props, initial, bytes, end, prefix_len| {
 	var $scan = { phase: initial.phase, line: initial.line, column: initial.column, record_offset: initial.record_offset, record_line: initial.record_line, record_column: initial.record_column, previous_cr: initial.previous_cr, string: initial.string, escape: initial.escape, stack: initial.stack, comment: initial.comment, bom: initial.bom, utf8_remaining: initial.utf8_remaining, utf8_low: initial.utf8_low, utf8_high: initial.utf8_high }
 	base = { ..initial, stack: [] }
 	var $index = 0
