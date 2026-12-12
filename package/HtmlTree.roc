@@ -850,10 +850,17 @@ direct_document_finish = |nodes, id, end| {
 
 # Move the parent out before growing its children, just as edit_node does.
 direct_append : List(MarkupCore.Node), U64, MarkupCore.Node -> List(MarkupCore.Node)
-direct_append = |nodes, parent, node| {
+direct_append = |nodes, parent, node| insert_child(nodes, parent, node, Err(Missing))
+
+insert_child : List(MarkupCore.Node), U64, MarkupCore.Node, Try(U64, [Missing]) -> List(MarkupCore.Node)
+insert_child = |nodes, parent, node, before| {
 	id = nodes.len()
 	moved = nodes.replace(parent, empty_node) ?? { list: [], prev: empty_node }
-	parent_node = { ..moved.prev, children: moved.prev.children.append(id) }
+	children = match before {
+		Ok(at) => moved.prev.children.insert(at, id) ?? []
+		Err(_) => moved.prev.children.append(id)
+	}
+	parent_node = { ..moved.prev, children }
 	(moved.list.set(parent, parent_node) ?? []).append(node)
 }
 
@@ -1230,23 +1237,10 @@ append_node = |s, node| {
 		_ => 0
 	}
 	parents = s.parents.append({ parent: $parent, namespace: kind_namespace(node.kind) })
-	next = { ..s, nodes: s.nodes.append(node), parents, work: s.work + 1, element_count: s.element_count + added_element }
+	next = { ..s, parents, work: s.work + 1, element_count: s.element_count + added_element }
 	match $parent {
-		Ok(parent) => {
-			before = $before
-			edit_node(
-				next,
-				parent,
-				|previous| {
-					children = match before {
-						Ok(at) => previous.children.insert(at, index) ?? []
-						Err(_) => previous.children.append(index)
-					}
-					{ ..previous, children }
-				},
-			)
-		}
-		Err(_) => { ..next, roots: next.roots.append(index) }
+		Ok(parent) => { ..next, nodes: insert_child(next.nodes, parent, node, $before) }
+		Err(_) => { ..next, nodes: next.nodes.append(node), roots: next.roots.append(index) }
 	}
 }
 

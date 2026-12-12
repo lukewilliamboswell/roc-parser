@@ -157,8 +157,8 @@ MarkupCore :: [].{
 	## One-based lines and UTF-8 byte columns refer to authored source.
 	Error : Diagnostic(Problem)
 
-	# Validators can emit warnings out of source order. Index only when several
-	# offsets need locating, then scan at most one block per warning.
+	## Resolve byte offsets to line and column without changing diagnostic order.
+	## For multiple offsets, index the source once and scan at most one block per warning.
 	locate_diagnostics : List(U8), List(Error), [WithOffset, LineColumnOnly] -> List(Error)
 	locate_diagnostics = |bytes, diagnostics, coordinates| {
 		var $count = 0.U64
