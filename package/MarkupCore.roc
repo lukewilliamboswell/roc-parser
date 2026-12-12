@@ -123,29 +123,7 @@ MarkupCore :: [].{
 
 		## Locate a byte offset using the common one-based UTF-8 position convention.
 		position : Source, U64 -> { line : U64, column : U64 }
-		position = |source, offset| {
-			end = if (offset < source.bytes.len()) offset else source.bytes.len()
-			var $index = 0
-			var $line = 1
-			var $column = 1
-			while $index < end {
-				byte = source.bytes.get($index) ?? 0
-				if byte == '\r' {
-					$line = $line + 1
-					$column = 1
-					if $index + 1 < end and source.bytes.get($index + 1) == Ok('\n') {
-						$index = $index + 1
-					}
-				} else if byte == '\n' {
-					$line = $line + 1
-					$column = 1
-				} else {
-					$column = $column + 1
-				}
-				$index = $index + 1
-			}
-			{ line: $line, column: $column }
-		}
+		position = |source, offset| position_from(source.bytes, 0, { line: 1, column: 1 }, U64.min(offset, source.bytes.len()))
 
 	}
 
@@ -172,6 +150,53 @@ MarkupCore :: [].{
 
 	## One-based lines and UTF-8 byte columns refer to authored source.
 	Error : Diagnostic(Problem)
+
+	# Validators can emit warnings out of source order. Index only when several
+	# offsets need locating, then scan at most one block per warning.
+	locate_diagnostics : List(U8), List(Error), [WithOffset, LineColumnOnly] -> List(Error)
+	locate_diagnostics = |bytes, diagnostics, coordinates| {
+		var $count = 0.U64
+		var $end = 0.U64
+		for diagnostic in diagnostics {
+			match diagnostic.location {
+				ByteOffset(offset) => {
+					$count = $count + 1
+					$end = U64.max($end, offset)
+				}
+				_ => {}
+			}
+		}
+		if $count == 0 {
+			return diagnostics
+		}
+		var $checkpoints = []
+		first = { line: 1.U64, column: 1.U64 }
+		if $count > 1 {
+			var $index = 0.U64
+			var $point = first
+			while $index + block_bytes <= U64.min($end, bytes.len()) {
+				$point = position_from(bytes, $index, $point, $index + block_bytes)
+				$checkpoints = $checkpoints.append($point)
+				$index = $index + block_bytes
+			}
+		}
+		diagnostics.map(
+			|diagnostic| match diagnostic.location {
+				ByteOffset(offset) => {
+					end = U64.min(offset, bytes.len())
+					block = U64.min($checkpoints.len(), end // block_bytes)
+					point = if (block == 0) first else $checkpoints.get(block - 1) ?? first
+					at = position_from(bytes, block * block_bytes, point, end)
+					location = match coordinates {
+						WithOffset => Text({ offset, line: at.line, column: at.column })
+						LineColumnOnly => LineColumn(at)
+					}
+					{ ..diagnostic, location }
+				}
+				_ => diagnostic
+			},
+		)
+	}
 
 	## Configurable validation and resource limits, strict by default.
 	## exact_structure rejects repaired HTML nesting before derived projection.
@@ -314,6 +339,45 @@ MarkupCore :: [].{
 	## Render a structured failure for a compiler quotation diagnostic.
 	quoted_error : Str, Error -> [BadQuotedBytes(Str)]
 	quoted_error = |format, error| Parser.Quotation.error({ format, line: (Diagnostic.line_column(error.location) ?? { line: 1, column: 1 }).line, column: (Diagnostic.line_column(error.location) ?? { line: 1, column: 1 }).column, message: Str.inspect(error.problem) })
+}
+
+block_bytes : U64
+block_bytes = 128
+
+position_from : List(U8), U64, { line : U64, column : U64 }, U64 -> { line : U64, column : U64 }
+position_from = |bytes, start, point, end| {
+	var $index = start
+	var $line = point.line
+	var $column = point.column
+	while $index < end {
+		byte = bytes.get($index) ?? 0
+		if byte == '\r' or byte == '\n' {
+			# A checkpoint can fall between the two bytes of CRLF.
+			if byte != '\n' or $index == 0 or bytes.get($index - 1) != Ok('\r') {
+				$line = $line + 1
+			}
+			$column = 1
+		} else {
+			$column = $column + 1
+		}
+		$index = $index + 1
+	}
+	{ line: $line, column: $column }
+}
+
+expect {
+	text = Str.repeat("${Str.repeat("a", block_bytes - 1)}\r\né\n🦀\r", 3)
+	offsets = List.from_iter((0.U64).to(text.count_utf8_bytes())).map(|i| text.count_utf8_bytes() - i)
+	problems = offsets.map(|offset| Diagnostic.{ problem: UnknownElement("x"), location: ByteOffset(offset), path: [] })
+	located = MarkupCore.locate_diagnostics(text.to_utf8(), problems, WithOffset)
+	columns = MarkupCore.locate_diagnostics(text.to_utf8(), problems, LineColumnOnly)
+	offsets.all(
+		|offset| {
+			index = text.count_utf8_bytes() - offset
+			at = Parser.Quotation.position(text, offset)
+			located.get(index).map_ok(|d| d.location) == Ok(Text({ offset, line: at.line, column: at.column })) and columns.get(index).map_ok(|d| d.location) == Ok(LineColumn(at))
+		},
+	)
 }
 
 expect {

@@ -44,11 +44,10 @@ HtmlValidate :: [].{
 							Implied(at) => at
 							Cloned(info) => info.source.start
 						}
-						at = Parser.Quotation.position(Str.from_utf8_lossy(parsed.source.bytes), offset)
 						if $diagnostics.len() >= props.max_diagnostics {
 							return fail(parsed, node, LimitExceeded({ resource: Diagnostics, max: props.max_diagnostics, observed: AtLeast(props.max_diagnostics + 1) }))
 						}
-						$diagnostics = $diagnostics.append(Diagnostic.{ problem: UnknownElement(name.local.release_excess_capacity()), location: LineColumn({ line: at.line, column: at.column }), path: [] })
+						$diagnostics = $diagnostics.append(Diagnostic.{ problem: UnknownElement(name.local.release_excess_capacity()), location: ByteOffset(offset), path: [] })
 					}
 					var $at = 0
 					for attr in node.attributes {
@@ -67,11 +66,10 @@ HtmlValidate :: [].{
 							if !props.allow_unknown_attributes {
 								return attr_fail(parsed, attr, UnknownAttribute({ element: name.local.release_excess_capacity(), attribute: attr.name.local.release_excess_capacity() }))
 							}
-							at = Parser.Quotation.position(Str.from_utf8_lossy(parsed.source.bytes), attr.span.start)
 							if $diagnostics.len() >= props.max_diagnostics {
 								return attr_fail(parsed, attr, LimitExceeded({ resource: Diagnostics, max: props.max_diagnostics, observed: AtLeast(props.max_diagnostics + 1) }))
 							}
-							$diagnostics = $diagnostics.append(Diagnostic.{ problem: UnknownAttribute({ element: name.local.release_excess_capacity(), attribute: attr.name.local.release_excess_capacity() }), location: LineColumn({ line: at.line, column: at.column }), path: [] })
+							$diagnostics = $diagnostics.append(Diagnostic.{ problem: UnknownAttribute({ element: name.local.release_excess_capacity(), attribute: attr.name.local.release_excess_capacity() }), location: ByteOffset(attr.span.start), path: [] })
 						}
 						if props.check_values and known and attr.name.namespace == NoNamespace and !hole_positions.contains((index, $at)) {
 							expected = grammar(name.local, attr.name.local)
@@ -116,7 +114,7 @@ HtmlValidate :: [].{
 				_ => {}
 			}
 		}
-		Ok({ ..parsed, diagnostics: $diagnostics })
+		Ok({ ..parsed, diagnostics: MarkupCore.locate_diagnostics(parsed.source.bytes, $diagnostics, LineColumnOnly) })
 	}
 
 	# Internal finite authoring state shared with constructor-context queries.
