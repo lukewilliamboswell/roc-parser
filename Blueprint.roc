@@ -97,7 +97,7 @@ config = [
 	# Shared packaging and documentation; the release workflow owns publishing.
 	Task("sbom-composition", [Use("release"), Run(["scripts/sbom_composition.roc"])]),
 	Task("docs-path", [Use("docs"), Run(["scripts/docs_path.roc"])]),
-	Task("docs", [Use("docs"), Run(["roc-docs", "build", "--workspace", ".", "--api-entrypoint", "package/main.roc", "--roc-command", "roc", "--pdf-filename", "roc-parser.pdf", "--site-url", "https://lukewilliamboswell.github.io/roc-parser/"])]),
+	Task("docs", [Use("docs"), Run(["roc-docs", "build", "--workspace", ".", "--api-entrypoint", "package/main.roc", "--roc-command", "roc", "--pdf-filename", "roc-parser.pdf", "--site-url", "https://lukewilliamboswell.github.io/roc-parser/", "--repository-url", "https://github.com/lukewilliamboswell/roc-parser"])]),
 	Task("api-docs", [Use("package"), Run(["roc", "docs", "package/main.roc", "--output=.docs-out/api"])]),
 	Task("release-package", [Use("release"), Run(["release-package"])]),
 	Task("bundle", [Use("package"), Run(["scripts/bundle.roc"])]),
@@ -112,6 +112,8 @@ repository_policy = {
 	test_roots: ["package"],
 	rules: [
 		{ id: "parser/spelling", kind: Spelling, include: ["**"] },
+		# Include public methods reached through aliases such as Xml.Namespaced and Markup.Name.
+		{ id: "parser/aliased_types", kind: PublicDocs, include: ["package/XmlNamespaced.roc", "package/ExpandedName.roc", "package/Diagnostic.roc", "package/SourceExcerpt.roc", "package/Streaming.roc", "package/SvgPath.roc", "package/DomConstruction.roc", "package/InitialNewline.roc", "package/MarkupCore.roc"] },
 		{ id: "parser/public_docs", kind: PublicDocs, include: ["package/AsciiDoc.roc", "package/CSV.roc", "package/HTTP.roc", "package/Html.roc", "package/JsonValue.roc", "package/Markdown.roc", "package/Markup.roc", "package/MathML.roc", "package/OFX.roc", "package/Parser.roc", "package/QIF.roc", "package/RocSyntax.roc", "package/Svg.roc", "package/Xml.roc", "package/Yaml.roc"] },
 	],
 	overrides: [

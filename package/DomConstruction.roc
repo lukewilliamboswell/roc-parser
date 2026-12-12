@@ -14,13 +14,20 @@ DomConstruction :: [].{
 
 	## Opaque immediate-parent identity and finite inherited scope facts.
 	Context : ConstructionContext
+
+	## Supply the enclosing parent name and scripting mode.
 	Props : ConstructionContext.Props
 
 	## Seed a fresh enclosing boundary; no outer ancestors are assumed.
 	RootProps := { parent : MarkupCore.Name, scripting : Bool ?? True }
 
+	## The browser tree construction rule that would change the requested nesting.
 	RepairRule : [CloseParagraph, InsertTableSection, InvalidTableChild, TablePartOutsideTable, NestedAnchor, NestedForm, NestedButton, CloseListItem, CloseDescriptionItem, CloseOption, CloseHeading, ChildOfVoid, ElementInTextContent, FosterTableText]
+
+	## The triggering rule, parent and candidate child.
 	RepairDetail : { rule : RepairRule, parent : MarkupCore.Name, child : [Element(MarkupCore.Name), Text] }
+
+	## A predicted HTML repair or a placement requiring additional attribute context.
 	Problem : [Repair(RepairDetail), Unsupported({ parent : MarkupCore.Name, child : MarkupCore.Name, reason : [AttributeDependentTableInput] })]
 
 	## Total for every explicit name, including unknown and non-HTML names.

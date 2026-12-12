@@ -163,8 +163,14 @@ MarkupCore :: [].{
 
 	## Internal consistency and unsupported-entrypoint failures.
 	UnsupportedReason : [InvalidTreeIndex, InvalidChildIndex, MissingRoot, HtmlParserRequired, TemplateSourceChanged, InvalidTemplateSlot, InvalidCloneMapping, DeferredProjectionRequired, ProjectedCycle, InvalidProjectedIndex, InvalidSlotParent, MissingXmlStart, MissingScriptEnd]
+
+	## The root actually found where a specific element was required.
 	ActualRoot : [Fragment, Text, Element(Name)]
+
+	## The parser or template resource whose budget was exceeded.
 	Resource : [Xml(XmlCore.Limit), SourceBytes, ParserWork, Nodes, Diagnostics, TemplateSlots, TemplateWork]
+
+	## Why an interpolation cannot occupy the specified slot.
 	InterpolationProblem : [RawTextHole, MissingStaticSegment, TextHoleForbidden(Str), RecoveryRequired, SplitCharacterReference, InvalidHolePosition, MultipleAttributeHoles, MarkupDelimiterHole, IncompleteHoleMarkup, LostAttributeHole, CdataHoleNamespace]
 
 	## Structured reason for rejection. Presentation is separate.
@@ -213,7 +219,11 @@ MarkupCore :: [].{
 
 	## Indexed nodes with document/fragment roots in authored order.
 	Tree := { nodes : List(Node), roots : List(U64) }.{
+
+		## Compare root indices and all node data, including origins.
 		is_eq : _
+
+		## Hash the roots and nodes using the same fields as equality.
 		to_hash : _
 
 		## The only element root, ignoring comments and processing instructions.

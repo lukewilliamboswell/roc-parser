@@ -1,296 +1,217 @@
-// Defined by index.adoc; repeated so the chapter renders on its own, as it
-// does when browsed on GitHub.
-ifndef::src[]
-:repo: https://github.com/lukewilliamboswell/roc-parser
-:src: {repo}/blob/main
-:api: https://lukewilliamboswell.github.io/roc-parser/api/
-endif::[]
-
 [#contributing]
 = Contributing to roc-parser
 :idprefix: _
 :idseparator: _
 
-This chapter is for people who want to change roc-parser: fix a bug, improve a
-format parser, or improve this manual. It assumes you can read Roc and use Git
-and Python 3. When you finish it you will have a working checkout, know which
-checks CI runs, and know what a pull request needs before it can be merged.
-
-Related chapters: <<property-testing>> explains the fuzz targets and
-conformance reviews, <<adding-a-format>> walks through adding a new format
-module, and <<maintaining>> covers the compiler, releases and repository
-settings.
+Run the same checks as CI before you open a pull request. If you're adding a
+parser, start with xref:adding-a-format.adoc#adding-a-format[Add a format].
+Maintainers can find release instructions in
+xref:maintaining.adoc#maintaining-release[Release a new version].
 
 == Report a problem or propose a change
 
-Report bugs and propose changes in the {repo}/issues[roc-parser issue tracker].
-For a parsing bug, include the roc-parser release or commit, the output of
-`roc version`, and the smallest input that shows the problem. For a change to a
-public API or to the syntax a format accepts, open an issue first so the shape
-can be agreed before you write the code.
+For a parsing bug, include the package version or commit, the output of
+`roc version` and the smallest input that reproduces the problem. Discuss
+public API and syntax changes in the
+https://github.com/lukewilliamboswell/roc-parser/issues[issue tracker] before
+implementing them.
 
-Do not report a suspected vulnerability in a public issue. Follow the private
-process in {src}/SECURITY.md[the security policy] instead.
+Report suspected vulnerabilities privately using the
+https://github.com/lukewilliamboswell/roc-parser/blob/main/SECURITY.md[security policy].
 
 == Development setup
 
-Install:
+Install these tools on Linux x86-64 or Apple silicon macOS.
 
-* the latest Roc nightly from
-  https://github.com/roc-lang/nightlies/releases[roc-lang/nightlies], on your
-  `PATH` as `roc`;
-* Python 3.10–3.13, for the independent parser test and reference harnesses
-  (the optional local Quiffen oracle requires Python below 3.14; CI uses 3.13);
-* the `blueprint` binary of
-  https://github.com/lukewilliamboswell/roc-blueprint/releases/tag/0.15.0-rc.1[roc-blueprint 0.15.0-rc.1],
-  which runs the same named tasks as CI;
-* `openssl` and `jq`, for the source inventory and attestation checks.
+* Put the https://github.com/roc-lang/nightlies/releases[Roc nightly] on
+  `PATH` as `roc`. Check `roc version` against the compiler selected by
+  xref:maintaining.adoc#maintaining-compiler[CI].
+* Use Python 3.10 or newer for the independent test harnesses. CI uses 3.13.
+  The optional Quiffen comparison requires Python below 3.14.
+* Install the `blueprint` executable from
+  https://github.com/lukewilliamboswell/roc-blueprint/releases/tag/0.15.0[roc-blueprint 0.15.0].
+  Match the version in `Blueprint.roc` and verify its SHA-256 before running it.
+* Install Git, OpenSSL and the archive tools listed by `blueprint requirements`.
+  Release tasks also use the GitHub CLI.
 
-roc-parser does not pin a compiler. CI tests every change with the latest
-nightly, which it resolves at the start of each run, so install a new nightly
-when one is published. Check the one you have:
+On Apple silicon, download and verify Blueprint with these commands. Install
+the executable only if the checksum check succeeds.
 
-[source,bash]
+[source,sh]
 ----
-roc version
-----
-
-Output, with the date and commit of your nightly:
-
-[source,text]
-----
-Roc compiler version nightly-2026-10-21-5349569
+gh release download 0.15.0 --repo lukewilliamboswell/roc-blueprint \
+  --pattern blueprint-aarch64-darwin-0.15.0 --pattern blueprint.sha256
+grep 'blueprint-aarch64-darwin-0.15.0$' blueprint.sha256 | shasum -a 256 --check
 ----
 
-Download `blueprint` for your system from the release and check it against the
-release's `blueprint.sha256` before you run it. For an Apple silicon Mac:
-
-[source,bash]
+[source,sh]
 ----
-gh release download 0.13.0 --repo lukewilliamboswell/roc-blueprint --pattern blueprint-aarch64-darwin --pattern blueprint.sha256
-shasum -a 256 --check --ignore-missing blueprint.sha256
-chmod +x blueprint-aarch64-darwin
-mv blueprint-aarch64-darwin ~/.local/bin/blueprint
+mkdir -p ~/.local/bin
+install -m 755 blueprint-aarch64-darwin-0.15.0 ~/.local/bin/blueprint
 ----
 
-`Blueprint.roc` declares the tasks and what each needs. `blueprint` downloads
-the tools it pins in `Blueprint.lock`, such as Zig for the RocSyntax oracle, and
-expects the others, such as `roc`, `python3`, `ruby` and `docker`, on your
-`PATH`; `blueprint requirements` lists them. Nix supplies the benchmark
-environment (<<benchmarks-blueprint>>) and the optional local `oracle-ruby`
-activation. The default check needs no reference runtimes or Nix. Local
-AsciiDoc comparisons require Ruby 3.4 or newer and RubyGems.
+Run commands from the repository root with `ROC` unset. Blueprint prepares
+Roc 0.1.0 as `roc-stable` for orchestration and fetches the locked tools.
+The package, examples and fuzz suites use `roc` from your `PATH`.
 
-The scripts find the compiler through the `ROC` environment variable and fall
-back to `roc` on `PATH`. Leave `ROC` unset when you run `blueprint`, which reads
-it to choose the compiler that evaluates `Blueprint.roc` itself.
+The default check needs no Nix or reference parsers. Nix supplies the
+xref:benchmarks.adoc#benchmarks-blueprint[comparison toolchains] and the
+optional `oracle-ruby` shell. AsciiDoc comparisons need Ruby 3.4 or newer
+and RubyGems.
 
 == Repository map
 
 [cols="1,3",options="header"]
 |===
-|Path |Purpose
-|`package/` |The library: `Parser`, and one module per format
-|`examples/` |Small apps that use the package source (`../package/main.roc`); releases attach them pinned to the bundle URL
-|`fuzz/` |Property-test targets, seed inputs and dictionaries (<<property-testing>>)
-|`scripts/` |Roc orchestration, independent Python oracle harnesses, and documentation and release-inventory helpers
-|`scripts/<format>/` |Conformance probe, cases and known-failures baseline for each format
-|`scripts/tests/` |Unit tests for the scripts, including the repository policy
-|`tests/spec.json` |What each example prints, checked on every pull request and shipped with each release's examples
-|`docs/` |This manual, in AsciiDoc
-|`docs/releases/` |Release notes, one AsciiDoc file per release
-|`Blueprint.roc`, `Blueprint.lock` |The development environments and the named tasks CI runs
+|Path |Contents
+|`package/` |The library and its `expect` tests
+|`examples/` |Apps that import the working tree through `../package/main.roc`
+|`tests/spec.json` |Cases and expected output for the example apps
+|`fuzz/` |Property suites, generators, seeds and dictionaries
+|`bench/workloads/` |Generated scaling inputs and the operations measured by roc-star
+|`scripts/` |Roc task drivers, independent test harnesses and release inventory
+|`scripts/<format>/` |Conformance probes, cases and known failures
+|`scripts/tests/` |Harness tests and repository checks
+|`docs/` |Manual chapters, executable examples and release notes
+|`Blueprint.roc`, `Blueprint.lock` |Task definitions, development environments and locked tools
 |===
 
 == Run the tests
 
-Each module carries its tests as `expect` blocks next to the code. Run them
-all through the package:
+Run the package's `expect` tests after a local change.
 
-[source,bash]
+[source,sh]
 ----
 roc test package/main.roc
 ----
 
-Output:
-
-[source,text]
-----
-All (253) tests passed in 535.8 ms.
-----
-
-The number grows as tests are added.
-
 [#contributing-check]
 === Run what CI runs
 
-`blueprint run check` runs everything a pull request must pass, the same way
-the `check` job of `ci.yml` does. It takes a quarter of an hour or more on a
-laptop; its scratch files and evidence go under `.roc-parser-tmp/`:
-
-[source,bash]
+[source,sh]
 ----
 blueprint run check
 ----
 
-It runs `scripts/check_all.roc`, which works through these sections in order and
-stops at the first failure. Name sections to run only those, for example
-`blueprint run check -- fuzz bench`, and list them with
-`blueprint run check -- --list`:
+The `check` job runs these sections in order and stops at the first failure.
+Scratch files and failure evidence go under `.roc-parser-tmp/`.
 
 [cols="1,4",options="header"]
 |===
-|Section |What it runs
-|`scripts` |The fixed tooling compiler version, Roc orchestration tests, checks and formatting, and the independent Python harness tests including repository policy
-|`package` |`scripts/test_package.roc`: `roc check`, `roc fmt --check` and `roc test` on the package, the compile-time literal checks and `roc docs`; then a release dry run, which bundles the package, builds the examples archive with the bundle's release URL, and checks, builds and runs every case of its `spec.json` against that bundle served on a loopback address
-|`examples` |Every example in `examples/` against the working tree, compared with the output recorded in `tests/spec.json`
-|`docs` |The manual's Roc examples and the API reference audit (<<contributing-docs>>)
-|`fuzz` |Builds seven shared fuzz executables and runs each scheduled property on 2,000 inputs from its seeds (<<property-testing>>)
-|`bench` |A dev-build smoke run of the roc-parser benchmark drivers (<<benchmarks>>)
+|Section |What it checks
+|`scripts` |Source policy, compiler pins, script tests and formatting, harness tests and the source inventory
+|`package` |Package checks, formatting, unit tests, compile-time literals and a release dry run that tests the example archive against the exact bundle
+|`examples` |Output of each working-tree example against `tests/spec.json`
+|`docs` |The manual's executable Roc examples
+|`fuzz` |Seeded roc-star properties in shared executables
+|`bench` |A short dev build and run of the Roc benchmark drivers
 |===
 
-Roc commands use https://github.com/lukewilliamboswell/weaver[Weaver] for
-argument parsing, with their schemas in `scripts/src/CommandLine.roc`.
-Use `--help` on a command to list its options, for example
-`blueprint run fuzz -- --help`. Options accept both `--name value` and
-`--name=value`. Put extra compiler arguments for `blueprint run bundle` after
-`--`, following the bundle command's own options.
+List sections or select the ones relevant to a change. For a single contract or
+property, pass a filter to the corresponding task.
 
-The scheduled `fuzz.yml` workflow runs ten-minute native Roc campaigns for
-each registered CI property, reusing binaries compiled once in a shared job. Cross-language correctness and performance
-comparisons run locally through the named `conformance`, `markup`, `asciidoc`,
-`roc-syntax`, `bench` and `bench-quick` Blueprint tasks. They are excluded from
-CI, nightly compatibility checks and release validation.
+[source,sh]
+----
+blueprint run check -- --list
+blueprint run check -- fuzz bench
+blueprint run literals -- --filter cache-invalidation
+blueprint run fuzz -- smoke yaml-source
+----
 
-Harness unit tests retain fake workers and authored adapter fixtures. Tests
-that launch installed reference implementations require an explicit local
-opt-in and their dependencies:
+The scheduled campaigns reuse the shared executables for ten minutes per
+property. See xref:property-testing.adoc#property-testing[Property testing]
+for replay instructions. To check how runtime and allocations grow with
+input size, run `blueprint run scaling` and review the
+xref:benchmarks.adoc#benchmarks-growth[scaling results].
 
-[source,bash]
+Cross-language comparisons run locally. Use `conformance`, `markup`,
+`asciidoc`, `roc-syntax`, `bench` or `bench-quick` with `blueprint run`.
+To run the optional harness tests against installed reference parsers, set
+the following flag outside CI. On macOS with Homebrew Python 3.13, run
+`export PATH="$(brew --prefix python@3.13)/libexec/bin:$PATH"` first so
+`python3` can install the pinned Quiffen release.
+
+[source,sh]
 ----
 ROC_PARSER_RUN_ORACLE_TESTS=1 python3 -m unittest discover -s scripts/tests -p 'test_*.py'
 ----
 
-The opt-in is disabled when `CI` is set.
+When an example's output changes intentionally, update its expected output
+and review the diff.
 
-When you change what an example prints, record the new output and review the
-diff:
-
-[source,bash]
+[source,sh]
 ----
 blueprint run examples -- --update
+git diff tests/spec.json
 ----
 
 === Repository policy
 
-`scripts/tests/test_repository_policy.py` enforces these rules. A pull request
-that breaks one fails CI:
+Run `blueprint run policy` to check spelling and API documentation. Include
+each exported module in the `parser/public_docs` rule in `Blueprint.roc`.
+Document receiver methods and nested aliases next to their declarations.
 
-* Roc orchestration entry points under `scripts/` use executable `roc-stable`
-  shebangs, immutable platform URLs, Blueprint tasks and the compiler tag
-  declared in Blueprint. Only tooling is pinned; probes and package applications
-  use the current nightly. Independent Python harnesses live under `scripts/`.
-  No shell scripts (`*.sh`) are allowed.
-* Cross-language oracle and benchmark comparisons are local-only. The default
-  check runs scripts, package, examples, docs, native fuzz smoke tests and Roc-only
-  benchmark smoke tests. Workflows cannot enable live oracle integration tests.
-* Every `uses:` in a workflow names an action by its full 40-character commit
-  SHA, not a tag or branch. Local actions (`./...`) are exempt.
-* Every roc-automation action and workflow is used at the one reviewed
-  revision (<<maintaining-compiler>>), every workflow sets `permissions: {}` at
-  the top and grants each job what it needs, and nothing pins the package compiler.
-* Workflows do not use the `pull_request_target` or `workflow_run` triggers,
-  and do not contain multi-line `run: |` or `run: >` blocks. Put the logic in a
-  script under `scripts/`, give it a task in `Blueprint.roc`, and call
-  `blueprint run <task>` on one line.
+The `scripts` check also runs `roc-policy check-pins` and repository tests.
 
-`scripts/test_automation.roc` also requires every `fuzz/*.roc` target to be
-registered in `scripts/src/FuzzPlan.roc`, and the campaign matrix in `fuzz.yml` to
-match that registry. Repository policy guards the default check and
-workflow entry points against cross-language execution.
+* Give each Roc orchestration script a `roc-stable` shebang, executable mode,
+  the tooling compiler version and a Blueprint task. Declare all dependencies
+  in `RocPackages`, including transitive bundles.
+* Keep independent probes and Python harnesses under `scripts/`. Record each
+  runtime exception and compiler probe in `scripts/automation-policy.json`.
+* Register each fuzz property in `scripts/src/FuzzPlan.roc`. Keep the
+  scheduled target list in `.github/workflows/fuzz.yml` in sync.
+* Pin external actions and reusable workflows to full commit SHAs. Update
+  roc-automation references together. Grant permissions per job.
+* Put automation logic in Roc scripts with named Blueprint tasks. Avoid
+  multi-line shell blocks and shell scripts. The workflows reject
+  `pull_request_target` and `workflow_run` triggers.
 
 [#contributing-docs]
 == Build the documentation
 
-The manual is AsciiDoc under `docs/`. The `docs` task uses the shared native
-`roc-docs` renderer to build the HTML manual and searchable PDF, generates the
-API reference, and packages the combined site:
-
-[source,bash]
+[source,sh]
 ----
+blueprint run doc-examples
 blueprint run docs
 ----
 
-The site and release archives are under `.docs-out/release/`. To stamp a
-release version, pass `-- --release-version V`. The renderer and its fonts,
-source highlighting and diagram support are downloaded through Blueprint
-and checked against `Blueprint.lock`.
+The first command checks formatting, compiles and runs the manual's examples and runs
+their `expect` tests. The second builds the HTML and Markdown pages, the
+searchable PDF and the API reference under `.docs-out/site/`. Open
+`.docs-out/site/index.html` or download the `documentation-site` artifact
+from the pull request's `Release` workflow. The PDF is also available as
+`.docs-out/roc-parser.pdf`.
 
-The API reference is generated from the doc comments in `package/` with
-`roc docs`. Build it, or check that it builds without writing anything:
+To preview a version label, append `-- --docs-version VERSION` to
+`blueprint run docs`. To rebuild just the API reference from the package's
+`##` comments, run `blueprint run api-docs`.
 
-[source,bash]
-----
-blueprint run api-docs -- --version unreleased
-blueprint run api-docs -- --check
-----
-
-Code examples in the manual are compiled and run, so a changed API breaks the
-build rather than silently leaving a stale example:
-
-[source,bash]
-----
-blueprint run doc-examples
-----
-
-The `docs` section of `blueprint run check` runs the examples and the API
-check. Every pull request also builds the manual, HTML and PDF, in the dry run
-of the `Release` workflow; download the `release-site` artifact of that run to
-preview it.
-
-When you write a chapter, follow the
-https://github.com/lukewilliamboswell/roc-automation/blob/2b0ffc9c556f465759ca81055bb819c7e15624eb/docs/documentation.adoc[shared documentation guide]:
-give each page one purpose (tutorial, how-to, reference or explanation), name
-the reader and the outcome at the top, label commands and their output
-separately, and put any warning before the step it applies to.
+Follow the
+https://lukewilliamboswell.github.io/roc-automation/documentation.html#write-project-documentation[shared documentation guide].
+Use a tested program from `docs/examples/` for code the reader should run.
+Check links and code listings in the chapter page, combined manual and PDF.
 
 == Before you open a pull request
 
-* Format changed Roc files with `roc fmt path/to/file.roc`, using the latest
-  nightly.
-* Add or update `expect` tests for the accepted input, the rejected input and
-  the boundary cases of the behaviour you changed.
-* When you change parser behaviour, run that format's conformance review and,
-  if the change touches a fuzzed path, a smoke run of its targets
-  (<<property-testing>>). If a fuzz target or review found the bug, extend its
-  property or generator and retain a minimized witness when needed. Keep
-  expanded corpora in ignored scratch storage; regenerate external suites from
-  pinned sources.
-* Fix the cause of a failure. Do not add a gate, a skip or a known-failures
-  entry to make a check pass unless the input is genuinely outside what the
-  module supports, and say why in the entry.
-* Update the doc comments, the manual and the release notes in
-  `docs/releases/unreleased.adoc` when a public API or the accepted syntax
-  changes. Create that file if no change since the last release has.
-* Keep the change focused: no unrelated formatting or refactoring, and no
-  generated files or local build output (`.roc-parser-tmp/`, `.roc-star/`).
-* Sign your commits. The `main` branch requires verified signatures; see
-  https://docs.github.com/en/authentication/managing-commit-signature-verification/signing-commits[GitHub's guide to signing commits]
-  to set up an SSH or GPG key.
+* Format package sources with `roc fmt` and add tests for accepted, rejected
+  and boundary inputs. For parser changes, run the format's conformance
+  review and smoke-test its properties.
+* For a generated failure, extend the generator or property and keep a
+  minimal witness when it clarifies the contract. Recreate external suites
+  from pinned sources. Keep generated corpora and measurement reports in
+  ignored scratch storage.
+* Resolve test failures. Document a known failure only when the input falls
+  outside the supported syntax, and record why.
+* Update API comments, the manual and `docs/releases/unreleased.adoc` for
+  changes to the public API or accepted syntax.
+* Sign your commits. See
+  https://docs.github.com/en/authentication/managing-commit-signature-verification/signing-commits[GitHub's signing guide].
 
-Pull requests need passing CI: `check`, which runs `blueprint run check`, and
-`Build the release`, the dry run of the `Release` workflow, as well as `codeql`.
-A new Roc nightly can break `check` without any fault in your change; see
-<<maintaining-compiler>>. Human review is encouraged; answer review comments
-before asking for another review after a substantial change.
+Run `blueprint run check` and confirm the
+xref:maintaining.adoc#maintaining-settings[required checks] pass on the
+pull request.
 
 == License
 
-By contributing, you agree that your contribution is licensed under the
-{src}/LICENSE[Universal Permissive License v1.0].
-
-== Write documentation
-
-Write for a current user or contributor task. Remove superseded explanations
-and keep release changes with their release. Follow the
-https://lukewilliamboswell.github.io/roc-automation/documentation.html#write-project-documentation[shared documentation guidance].
+Contributions use the
+https://github.com/lukewilliamboswell/roc-parser/blob/main/LICENSE[Universal Permissive License v1.0].

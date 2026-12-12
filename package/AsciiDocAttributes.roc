@@ -3,14 +3,19 @@ import AsciiDocSource
 ## Internal indexes for immutable preprocessing snapshots. Public AST nodes
 ## keep their original source bindings and small block metadata overlays.
 AsciiDocAttributes :: [].{
+
+	## A single ordered name and value binding.
 	Attribute : { name : Str, value : Str }
 
 	## Ordered attributes share one immutable preprocessing snapshot. Explicit
 	## materialization is the boundary that creates a flat semantic list.
 	Attributes :: [Header({ body : Attributes, source : Str, initial : Attributes, final : Attributes }), Flat(List(Attribute)), Shared({ snapshot : SourceSnapshot, before : List(Attribute), after : List(Attribute) })].{
+
+		## Compare all materialized bindings in order.
 		is_eq : Attributes, Attributes -> Bool
 		is_eq = |a, b| AsciiDocAttributes.materialize(a) == AsciiDocAttributes.materialize(b)
 
+		## Place the second sequence of bindings after the first.
 		concat : Attributes, Attributes -> Attributes
 		concat = |left, right| match (left, right) {
 			(Flat(a), Flat(b)) => Flat(if (a.is_empty()) b else if (b.is_empty()) a else a.concat(b))
@@ -18,26 +23,40 @@ AsciiDocAttributes :: [].{
 			(Shared(a), Flat(b)) => Shared({ ..a, after: if (b.is_empty()) a.after else if (a.after.is_empty()) b else a.after.concat(b) })
 			_ => Flat(AsciiDocAttributes.materialize(left).concat(AsciiDocAttributes.materialize(right)))
 		}
+
+		## Add a binding at the end without replacing earlier bindings of the same name.
 		append : Attributes, Attribute -> Attributes
 		append = |attrs, attr| attrs.concat(Flat([attr]))
+
+		## Whether the attribute sequence contains no bindings.
 		is_empty : Attributes -> Bool
 		is_empty = |attrs| match attrs {
 			Header(_) => False
 			Flat(a) => a.is_empty()
 			Shared(a) => a.before.is_empty() and a.after.is_empty() and snapshot_count(a.snapshot) == 0
 		}
+
+		## Count all bindings, including repeated names.
 		len : Attributes -> U64
 		len = |attrs| match attrs {
 			Header(h) => h.body.len() + 1 + h.initial.len() + h.final.len()
 			Flat(a) => a.len()
 			Shared(s) => snapshot_count(s.snapshot) + s.before.len() + s.after.len()
 		}
+
+		## Read a zero-based entry. For repeated lookups, materialize the sequence once.
 		get : Attributes, U64 -> Try(Attribute, [OutOfBounds])
 		get = |attrs, index| AsciiDocAttributes.materialize(attrs).get(index)
+
+		## Transform each binding in order.
 		map : Attributes, (Attribute -> Attribute) -> Attributes
 		map = |attrs, f| Flat(AsciiDocAttributes.materialize(attrs).map(f))
+
+		## Retain matching bindings in their original order.
 		keep_if : Attributes, (Attribute -> Bool) -> Attributes
 		keep_if = |attrs, f| Flat(AsciiDocAttributes.materialize(attrs).keep_if(f))
+
+		## Whether every binding satisfies the predicate.
 		all : Attributes, (Attribute -> Bool) -> Bool
 		all = |attrs, f| AsciiDocAttributes.materialize(attrs).all(f)
 	}

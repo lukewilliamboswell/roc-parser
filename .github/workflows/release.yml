@@ -53,6 +53,19 @@ jobs:
       manual: true
       build-timeout-minutes: 75
 
+  candidate:
+    # Keep the required check independent of the shared workflow's matrix labels.
+    name: Release / Test the release candidate
+    needs: release
+    if: always() && github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - env:
+          RESULT: ${{ needs.release.result }}
+        run: test "$RESULT" = success
+
   docs:
     name: Build the documentation site
     needs: release
