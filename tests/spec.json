@@ -23,6 +23,16 @@
           "stdout": "2 movies were found:\n\nThe movie 'Airplane!' was released in 1980 and stars Robert Hays and Julie Hagerty\nThe movie 'Caddyshack' was released in 1980 and stars Chevy Chase, Rodney Dangerfield, Ted Knight, Michael O'Keefe and Bill Murray\n\nParse success!\n\n",
           "stderr": "",
           "exit_code": 0
+        },
+        {
+          "name": "input-argument",
+          "args": [
+            "First,2001,Ada\nSecond,2002,Bo"
+          ],
+          "stdin": "",
+          "stdout": "2 movies were found:\n\nThe movie 'First' was released in 2001 and stars Ada\nThe movie 'Second' was released in 2002 and stars Bo\n\nParse success!\n\n",
+          "stderr": "",
+          "exit_code": 0
         }
       ]
     },
@@ -124,6 +134,16 @@
           "stdout": "I counted 7 letter A's!\n",
           "stderr": "",
           "exit_code": 0
+        },
+        {
+          "name": "input-argument",
+          "args": [
+            "BACAB"
+          ],
+          "stdin": "",
+          "stdout": "I counted 2 letter A's!\n",
+          "stderr": "",
+          "exit_code": 0
         }
       ]
     },
@@ -135,6 +155,16 @@
           "args": [],
           "stdin": "",
           "stdout": "FRONTMATTER: \"title: Demo\n\"\nHEADING: One Title with **style**\nPARAGRAPH: Intro with **bold**, ~~old text~~, `code`, ![alt](/image.png), and [a link](https://example.com).\nPARAGRAPH: Read [Roc](https://roc-lang.org) and [https://example.com](https://example.com).\nTABLE: Name|Count | left,right | **Roc**|`1\nCODE: info: \"roc\", pre: \"# some code\nfoo = bar\n\"\nLIST unordered loose=false:\n- checked\nPARAGRAPH: One\nLIST unordered loose=false:\n- none\nPARAGRAPH: Nested\nLIST ordered:1 loose=false:\n- none\nPARAGRAPH: First\n- none\nPARAGRAPH: Second\nBLOCKQUOTE:\nPARAGRAPH: Quote with **strong** text\nHTML: \"<section>\nraw\n</section>\n\"\n\n",
+          "stderr": "",
+          "exit_code": 0
+        },
+        {
+          "name": "input-argument",
+          "args": [
+            "# Small"
+          ],
+          "stdin": "",
+          "stdout": "HEADING: One Small\n\n",
           "stderr": "",
           "exit_code": 0
         }
@@ -174,6 +204,16 @@
           "args": [],
           "stdin": "",
           "stdout": "The largest sum is 11000\n",
+          "stderr": "",
+          "exit_code": 0
+        },
+        {
+          "name": "input-argument",
+          "args": [
+            "8\n9\n\n7\n\n"
+          ],
+          "stdin": "",
+          "stdout": "The largest sum is 17\n",
           "stderr": "",
           "exit_code": 0
         }

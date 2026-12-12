@@ -50,7 +50,7 @@ METHODS = {
 def build_probe(roc: Path) -> Path:
     out = WORK / "probe"
     WORK.mkdir(parents=True, exist_ok=True)
-    subprocess.run([str(roc), "build", str(DATA / "probe.roc"), f"--output={out}"], check=True, cwd=ROOT,
+    subprocess.run([str(roc), "build", "--opt=dev", str(DATA / "probe.roc"), f"--output={out}"], check=True, cwd=ROOT,
                    stdout=subprocess.DEVNULL)
     return out
 
@@ -194,10 +194,10 @@ def generated_messages(directory: Path, fuzz_binary: Path | None, target: str = 
         if fuzz_binary is None:
             raw = path.read_bytes()
         else:
-            shown = subprocess.run([str(fuzz_binary), f"--target={target}", "show", str(path)], capture_output=True, text=True).stdout
+            shown = subprocess.run([str(fuzz_binary), f"--target={target}", "show", str(path)], capture_output=True, text=True, check=True).stdout
             lines = [line for line in shown.splitlines() if line.startswith("hex: ")]
             if not lines:
-                continue
+                raise ValueError(f"{target} emitted no HTTP message for {path}")
             raw = lines[-1][5].encode() + bytes.fromhex(lines[-1][6:])
         if raw and chr(raw[0]) in "QS":
             out.append((chr(raw[0]), raw[1:]))
@@ -214,7 +214,7 @@ def corpus(probe: Path, directory: Path, fuzz_binary: Path | None, target: str =
         examples.setdefault(key, data)
     for key, count in sorted(counts.items()):
         print(f"{count:6d}  {key}  e.g. {examples[key][:120]!r}")
-    return 0
+    return int(not counts or any(key != "agree" for key in counts))
 
 
 def main() -> int:

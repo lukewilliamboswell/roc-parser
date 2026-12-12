@@ -99,15 +99,13 @@ def oracle(text: str) -> dict:
     return {"status": "ok", "declaration": state["declaration"], "root": roots[0]}
 
 
-def build(roc: str, output_dir: Path, fuzz: str | None = None) -> Path:
-    source = ROOT / "fuzz" / "XmlProperties.roc" if fuzz else DATA / "probe.roc"
-    executable = output_dir / "bin" / ("Xml" if fuzz else "probe")
+def build(roc: str, output_dir: Path) -> Path:
+    source = DATA / "probe.roc"
+    executable = output_dir / "bin" / "probe"
     executable.parent.mkdir(parents=True, exist_ok=True)
-    command = [roc, "build", str(source), "--output=" + str(executable)]
-    if fuzz:
-        command.insert(2, "--fuzz")
+    command = [roc, "build", "--opt=dev", str(source), "--output=" + str(executable)]
     completed = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, check=False)
-    log = output_dir / ((fuzz or "probe") + "-build.log")
+    log = output_dir / "probe-build.log"
     log.write_text(completed.stdout + completed.stderr)
     if completed.returncode:
         raise RuntimeError("build failed; see " + str(log))
@@ -270,10 +268,11 @@ def check(args) -> int:
 def corpus(args) -> int:
     """Render each corpus input with the fuzz target's `show` and compare probe and expat."""
     executable = build(args.roc, args.work_dir)
-    target = build(args.roc, args.work_dir, args.target)
+    subprocess.run([str(ROOT / "scripts/fuzz.roc"), "build", args.target], cwd=ROOT, check=True)
+    target = ROOT / ".roc-parser-tmp/fuzz/bin/Xml"
     counts, mismatches = Counter(), []
     for path in sorted(args.corpus.iterdir()):
-        shown = subprocess.run([str(target), f"--target={args.target}", "show", str(path)], capture_output=True, text=True, check=False).stdout
+        shown = subprocess.run([str(target), f"--target={args.target}", "show", str(path)], capture_output=True, text=True, check=True).stdout
         match = re.search(r"XML-HEX: ([0-9a-f]*)", shown)
         if not match:
             counts["no_document"] += 1
@@ -292,7 +291,7 @@ def corpus(args) -> int:
             mismatches.append(row)
     write_json(args.work_dir / "corpus.json", {"counts": dict(counts), "mismatches": mismatches})
     print(json.dumps({"counts": dict(counts), "report": str(args.work_dir / "corpus.json")}, indent=2))
-    return int(bool(mismatches))
+    return int(not counts["pass"] or bool(mismatches))
 
 
 def main() -> int:

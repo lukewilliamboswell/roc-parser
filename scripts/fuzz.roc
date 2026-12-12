@@ -1,7 +1,7 @@
 #!/usr/bin/env roc-stable
 app [main!] {
 	cli: platform "https://github.com/roc-lang/basic-cli/releases/download/0.28.1/7brgwR8YUqfeGrkdfF1V4GPPN7DnP7ftqub9KcrTEZtr.tar.zst",
-	roc: "nightly-2026-11-25-d5a4f1e",
+	roc: "0.1.0",
 	weaver: "https://github.com/lukewilliamboswell/weaver/releases/download/0.10.2/7CdYzjBAJmprmnK45oTpmH6BXt76ZASN2Ck5uZQEoWsK.tar.zst",
 }
 import cli.Duration
@@ -42,6 +42,9 @@ run! = |args| {
 		return Err(InvalidArtifactArguments(mode))
 	}
 	chosen = FuzzPlan.select(if (artifact) names.take_first(1) else names, args.ci)?
+	if artifact and chosen.len() != 1 {
+		return Err(ExpectedSingleTarget(mode))
+	}
 	jobs = args.jobs
 	runs = args.runs
 	seconds = args.seconds
@@ -52,7 +55,7 @@ run! = |args| {
 	}
 	if mode == "list" {
 		for target in chosen {
-			Stdout.line!("${target.name}: ${if (target.scheduled) "CI" else "local"}").map_err(|_| OutputUnavailable)?
+			Stdout.line!("${target.name}: ${if (target.scheduled) "smoke and scheduled" else "smoke"}").map_err(|_| OutputUnavailable)?
 		}
 		return Ok({})
 	}
@@ -63,14 +66,15 @@ run! = |args| {
 		}
 		return Ok({})
 	}
-	roc = if (args.roc == "") (Env.var_str!("ROC") ?? "roc") else args.roc
+	roc = if (args.roc == "") (Env.var_str!("ROC_FUZZ") ?? "roc-stable") else args.roc
 	# Resolve path-like compiler choices before changing the worker cwd.
 	compiler_path = Process.resolve!(roc)?
 	compiler = Path.display(compiler_path)
 	source_hash = source_identity!(compiler, root)?
-	var $execution_args = args
-	if jobs > 1 and !args.no_build and chosen.len() > 1 {
-		var $remaining = shared_targets(chosen)
+	suites = shared_targets(chosen)
+	parallel = jobs > 1 and !args.no_build and suites.len() > 1
+	if parallel {
+		var $remaining = suites
 		while !$remaining.is_empty() {
 			batch = $remaining.take_first(jobs)
 			$remaining = $remaining.drop_first(jobs)
@@ -94,14 +98,19 @@ run! = |args| {
 				return Err(ParallelBuildFailed(batch.map(|target| target.name)))
 			}
 		}
-		$execution_args = { ..args, no_build: True }
+	}
+	# Check each executable once per invocation, before using any property.
+	directory = Path.join(root, ".roc-parser-tmp/fuzz/bin")
+	Path.create_all!(directory)?
+	for suite in suites {
+		ensure_binary!(suite, compiler, root, Path.join(directory, suite.family), source_hash, parallel or args.no_build)?
+	}
+	if mode == "build" {
+		return Ok({})
 	}
 	var $failed = []
 	for target in chosen {
-		binary = Path.join(root, ".roc-parser-tmp/fuzz/bin/${target.family}")
-		receipt = Path.utf8("${Path.display(binary)}.identity")
-		Path.create_all!(Path.join(root, ".roc-parser-tmp/fuzz/bin"))?
-		result = execute!(target, mode, $execution_args, names, compiler, root, binary, receipt, source_hash, runs, seconds, memory)
+		result = execute!(target, mode, args, names, root, Path.join(directory, target.family), runs, seconds, memory)
 		match result {
 			Ok({}) => {}
 			Err(error) => {
@@ -120,24 +129,25 @@ run! = |args| {
 ## Bind each executable to the complete source and compiler identity.
 source_identity! = |compiler, root| {
 	source_files = Process.run!(["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z", "package", "fuzz"], root, [], 30_000)?
-	var $source = []
+	var $source = Crypto.SHA256.Hasher.empty()
 	for file in Str.from_utf8_lossy(source_files.stdout_bytes).split_on("\u(0)").keep_if(|name| name.ends_with(".roc")) {
-		$source = $source.concat(file.to_utf8()).append(0).concat(Path.read_bytes!(Path.join(root, file))?).append(0)
+		$source = $source.write(file.to_utf8()).write([0]).write(Path.read_bytes!(Path.join(root, file))?).write([0])
 	}
 	version = Process.run!([compiler, "version"], root, [], 30_000)?
-	compiler_hash = Process.digest!(Path.read_bytes!(Path.utf8(compiler))?)?
-	Process.digest!($source.concat(version.stdout_bytes).concat(compiler_hash.to_utf8()))
+	compiler_hash = Crypto.SHA256.hash(Path.read_bytes!(Path.utf8(compiler))?).to_hex()
+	Ok($source.write(version.stdout_bytes).write(compiler_hash.to_utf8()).finish().to_hex())
 }
 
-execute! = |target, mode, args, names, compiler, root, binary, receipt, source_hash, runs, seconds, memory| {
+ensure_binary! = |target, compiler, root, binary, source_hash, no_build| {
+	receipt = Path.utf8("${Path.display(binary)}.identity")
 	flags = ["--fuzz"].concat(FuzzPlan.build_flags(target.family))
 	signature = Json.to_str(flags)
 	current = match (Path.read_bytes!(binary), Path.read_utf8!(receipt)) {
-		(Ok(bytes), Ok(saved)) => saved == "${source_hash}\n${signature}\n${Process.digest!(bytes)?}\n"
+		(Ok(bytes), Ok(saved)) => saved == "${source_hash}\n${signature}\n${Crypto.SHA256.hash(bytes).to_hex()}\n"
 		_ => False
 	}
 	if !current {
-		if args.no_build {
+		if no_build {
 			return Err(StaleBinary(target.name))
 		}
 		# Fuzz instrumentation requires LLVM; ordinary checks use dev builds.
@@ -145,12 +155,13 @@ execute! = |target, mode, args, names, compiler, root, binary, receipt, source_h
 		if source_identity!(compiler, root)? != source_hash {
 			return Err(BuildInputsChanged(target.name))
 		}
-		actual = Process.digest!(Path.read_bytes!(binary)?)?
+		actual = Crypto.SHA256.hash(Path.read_bytes!(binary)?).to_hex()
 		Path.write_utf8!(receipt, "${source_hash}\n${signature}\n${actual}\n")?
 	}
-	if mode == "build" {
-		return Ok({})
-	}
+	Ok({})
+}
+
+execute! = |target, mode, args, names, root, binary, runs, seconds, memory| {
 	work = Path.join(root, ".roc-parser-tmp/fuzz/runs/${target.name}")
 	Path.create_all!(work)?
 	var $options = []
@@ -164,10 +175,11 @@ execute! = |target, mode, args, names, compiler, root, binary, receipt, source_h
 		corpus = prepare!(target, args, root)?
 		timeout = args.timeout ?? target.timeout
 		size = args.max_input_size ?? target.size
-		if target.examples {
-			_ = Process.run!([Path.display(binary), "--target=${target.name}", "check", "--timeout=${timeout.to_str()}"], work, [], 600_000)?
+		# Run declared examples before exploring. The suite owns the example inventory.
+		$options = ["run", Path.display(corpus), "--max-input-size=${size.to_str()}", "--timeout=${timeout.to_str()}", "--memory-limit=${memory.to_str()}", if (mode == "smoke") "--runs=${runs.to_str()}" else "--time=${seconds.to_str()}"]
+		if mode == "smoke" {
+			$options = $options.append("--seed=1")
 		}
-		$options = ["explore", Path.display(corpus), "--max-input-size=${size.to_str()}", "--timeout=${timeout.to_str()}", "--memory-limit=${memory.to_str()}", if (mode == "smoke") "--runs=${runs.to_str()}" else "--time=${seconds.to_str()}"]
 		if target.dictionary != "" {
 			$options = $options.append("--dictionary=${Path.display(Path.join(root, target.dictionary))}")
 		}
@@ -199,7 +211,7 @@ prepare! = |target, args, root| {
 		seeds = FuzzPlan.seed_values(target.name)
 		for seed in seeds {
 			bytes = FuzzPlan.encode(seed, target.encoding)?
-			hash = Process.digest!(bytes)?
+			hash = Crypto.SHA256.hash(bytes).to_hex()
 			Path.write_bytes!(Path.join(corpus, "seed-${hash}"), bytes)?
 		}
 	}

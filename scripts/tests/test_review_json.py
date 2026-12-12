@@ -462,6 +462,24 @@ class BaselineTests(unittest.TestCase):
 
 
 class CorpusTests(unittest.TestCase):
+    def test_corpus_requires_a_comparison(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            corpus = work / "seeds"
+            corpus.mkdir()
+            args = SimpleNamespace(roc="roc", work_dir=work, target="json-raw", no_build=True, corpus=corpus)
+            with (patch.object(review, "build"), patch.object(review, "fuzz_binary", return_value="Json"),
+                  patch.object(review.subprocess, "run") as show, patch.object(review, "review", return_value={"kind": "pass"}) as compare):
+                self.assertEqual(review.corpus(args), 1)
+                (corpus / "seed").write_bytes(b"{}")
+                show.return_value = SimpleNamespace(stdout="unknown output", stderr="")
+                self.assertEqual(review.corpus(args), 1)
+                compare.assert_not_called()
+                show.return_value = SimpleNamespace(stdout="JSON-HEX: 7b7d", stderr="")
+                self.assertEqual(review.corpus(args), 0)
+                compare.assert_called_once()
+                self.assertEqual(show.call_args.args[0][1:3], ["--target=json-raw", "show"])
+
     def test_show_markers(self):
         shown = '"[1,"\nJSON-HEX: 5b312c5d\nJSON-OPTIONS: --trailing-commas --max-depth 3\n'
         self.assertEqual(review.parse_show(shown), {"data": b"[1,]", "options": review.normalize_options({"trailing_commas": True, "max_depth": 3})})

@@ -1,5 +1,4 @@
-// Defined by index.adoc; repeated so the chapter renders on its own, as it
-// does when browsed on GitHub.
+// Supply the book attributes for standalone rendering on GitHub.
 ifndef::src[]
 :repo: https://github.com/lukewilliamboswell/roc-parser
 :src: {repo}/blob/main
@@ -11,37 +10,36 @@ endif::[]
 :idprefix: _
 :idseparator: _
 
-This chapter is for contributors who want to measure a change, add a
-benchmark or reproduce the figures in <<performance>>. It covers the harness,
-the corpora, the comparison programs, the environments the benchmarks run in,
-and how to read a report.
+To check how a parser scales as input grows, start with
+xref:benchmarks.adoc#benchmarks-growth[Measure how a cost grows].
+To compare throughput, run the same corpus on one machine and check that the
+drivers xref:performance.adoc#performance-fairness[perform equivalent work].
 
 == Run the benchmarks
 
-You need a recent Roc nightly; the report records which one. Go,
-Rust (cargo, Rust 1.98 or newer for the financial comparators) and Python 3
-are needed only to create or qualify the corresponding reference measurements.
-Use Python 3.10–3.13 for Quiffen; Blueprint's benchmark environment supplies 3.13.
+Put the Roc compiler you want to measure on `PATH` as `roc`. The harness
+records its version. To create or qualify reference measurements, install
+Go, Rust (cargo and Rust 1.98 or newer for financial comparators) and Python 3.
+Quiffen requires Python 3.10–3.13. Blueprint supplies 3.13.
+
 Ordinary runs rebuild and measure Roc, then reuse qualified reference timings.
-A missing or incompatible reference is reported as `ReferenceUnavailable`; it
-is never silently rebuilt or remeasured.
+A missing or incompatible reference yields `ReferenceUnavailable`. Use
+`--refresh-references` once for each combination of settings.
 
 [source,console]
 ----
-$ export ROC=~/roc_nightly-macos_apple_silicon-2026-10-21-5349569/roc
-$ python3 scripts/bench.py --quick --refresh-references  # explicitly create reference timings
-$ python3 scripts/bench.py --quick --label candidate     # rerun only Roc; reuse references
-$ python3 scripts/bench.py --allocations                  # full settings require their own reference cache
+$ python3 scripts/bench.py --quick --refresh-references
+$ python3 scripts/bench.py --quick --label candidate
+$ python3 scripts/bench.py --allocations --refresh-references
 ----
 
 `--quick` measures each format's samples, its small generated document and one
-pathological document, with three short batches. Use it to check that nothing
-is broken, not to compare numbers. The full run takes about half an hour on a
-laptop when refreshing all implementations. Cached reference timings are reused
-without building or benchmarking Go, Rust or Python. Cheap runtime/version
-probes qualify the cache; they do not parse the benchmark corpus.
+pathological document in three short batches. Use it to check that the
+drivers work. For a comparison, drop `--quick` and run on an idle machine.
+Cached runs check toolchain and library versions without parsing the corpus
+with the reference libraries again.
 
-Narrow a run with these options:
+Use these options to narrow a run or change the measurement settings.
 
 `--formats csv,xml`:: Only these formats.
 `--langs roc,go`:: Only these implementations (`roc`, `rust`, `go`, `python`).
@@ -59,35 +57,26 @@ creates a comparator Python environment or installs its dependencies.
 The default is `.roc-parser-tmp/bench/reference-cache`, separate from report labels.
 
 To compare two revisions of the parser, check each one out in turn and run the
-harness with a different `--label`; the report records the commit and whether
-the tree was dirty. Use the same reference cache for both revisions; parser,
-Roc compiler, and Roc benchmark-driver changes do not invalidate its entries.
+harness with a different `--label`. The report records the commit and whether
+the tree was dirty. You can reuse reference timings when only the Roc compiler, parser or
+Roc driver changes.
 
-Reference keys include the exact input SHA-256, comparator code and dependency
-pins, installed runtime/library versions, build recipe, ownership/workload,
-measurement settings, and machine/CPU-affinity/governor/resource configuration.
-Changing any of these requires an explicit reference refresh. Go builds and
-identity probes use `GOTOOLCHAIN=local`; select an installed Go compiler on
-`PATH`, because cache qualification must not download toolchains. Rust identity
-probes also disable automatic toolchain installation.
+The reference cache checks input hashes, comparator code and dependencies,
+build settings, installed versions, the workload and machine configuration.
+A change in CPU affinity, frequency governor or resource limits can require a
+refresh. Select installed Go and Rust toolchains on `PATH`. The harness sets
+`GOTOOLCHAIN=local` and disables automatic Rust toolchain installation.
 
-Cache files retain calibration, warmup and every measured batch, original
-commands, timestamps and source-report provenance. Corrupt, stale or incomplete
-receipts are rejected. Reports mark cache hits and preserve their original
-measurement date: reused timings are historical measurements, not fresh timing
-samples. They have no time-based expiry; refresh explicitly when new reference
-measurements are needed. This measurement cache is separate from the shared
-<<correctness-oracle-cache,correctness oracle cache>>: performance depends on runtime, hardware and
-measurement conditions as well as the input.
-
-Reference receipts persist in the local cache. A different machine configuration
-reports `ReferenceUnavailable` and requires an explicit reference refresh rather
-than reusing timings from another machine. Cross-language comparisons run locally.
+Cached reports retain the original commands, measurement date, calibration,
+warmup and every timed batch. The harness rejects corrupt or incomplete
+reports. Timings have no expiry, so refresh them explicitly if you need new
+measurements. The xref:streaming.adoc#correctness-oracle-cache[correctness oracle cache]
+stores parser answers separately.
 
 [#streaming-performance]
 == Measure streaming performance and elapsed-time targets
 
-Measure record and event consumption separately from whole-document collection:
+Use the streaming task to time consumption of records and events.
 
 [source,console]
 ----
@@ -95,32 +84,32 @@ $ blueprint run streaming-bench -- --only medium --refresh-references --label st
 $ blueprint run streaming-bench -- --only medium --label streaming-after --max-slowdown 1.5
 ----
 
-The first command explicitly builds and measures the pinned Rust references;
-the second rebuilds Roc and reuses matching reference receipts. The JSON
+The first command builds and measures the pinned Rust references.
+The second rebuilds Roc and reuses matching reference receipts. The JSON
 corpora contain the generated SBOM's component records as an array or NDJSON,
 preserving number spellings. XML consumes decoded events without a tree. HTTP
-includes header-heavy request pipelines; large opaque bodies are separate
-workloads and cannot stand in for header parsing. The source is preloaded,
+times request pipelines with many headers separately from large opaque
+bodies. The source is preloaded,
 with I/O excluded from the timer. `--chunk-bytes` sets Roc's source chunk width
-(4,096 by default); file-source memory is checked by the stream allocation
-fuzz targets instead.
+(4,096 by default). The stream allocation fuzz targets check file-source
+memory.
 
 The references use `serde_json` owned values discarded one record at a time,
 `quick-xml` borrowed events, and `httparse` borrowed heads with body/trailer
 framing. XML's event checksum coalesces adjacent text and decodes references
-and line endings. The report keeps ownership/workload labels; a matching
-checksum does not establish identical validation or lifetime guarantees.
+and line endings. Check the ownership and workload labels even when
+checksums agree, since validation and lifetimes can differ.
 `Xml.reader` is also timed as a complete-source event reader for comparison.
 Consumer checksums must agree. JSON's original-number and serde-normalized
 number spellings use separate expected checksums computed from an independent
-input model outside the timer; an unexplained mismatch cannot pass.
+input model outside the timer.
 
 `--max-slowdown 1.5` requires each selected non-pathological Roc measurement
 to take at most 1.5 times the fastest qualified reference's elapsed time.
 It works for ordinary whole-document benchmark runs too. Collection and
 consumption are compared separately. A missing reference, failed Roc parse,
-or timing spread above 25% cannot pass; a noisy fastest reference must be
-remeasured rather than replaced by a slower library. The command exits with
+or timing spread above 25% fails the check. Remeasure a noisy fastest
+reference before comparing. The command exits with
 status one when a target fails or lacks qualified evidence. Detailed results
 and target decisions are saved in `results.json` and `report.md`.
 
@@ -129,32 +118,32 @@ on an otherwise idle machine, retain the reported timing spread, and compare
 revisions on the same hardware and toolchains. The README runner below uses
 CPU affinity on Linux for its published figures.
 
-Keep raw timing reports and reference receipts in the ignored
-`.roc-parser-tmp/bench/` directory. Share reports as review or release attachments
-when needed; commit the harness and concise result summaries rather than
-machine-specific measurements.
+Keep raw timings in the ignored `.roc-parser-tmp/bench/` directory. Share
+reports as review or release attachments and commit only the harness and
+concise result summaries.
 
 == Reproduce the README throughput table
 
-On Linux, choose an available logical CPU and run:
+On Linux, choose an available logical CPU. The first run below creates the
+reference measurements for CPU 3. The second reuses them.
 
 [source,console]
 ----
+$ python3 scripts/readme_throughput.py --cpu 3 --refresh-references
 $ python3 scripts/readme_throughput.py --cpu 3
-$ python3 scripts/readme_throughput.py --cpu 3 --refresh-references  # explicit initial reference measurement
 ----
 
 The runner builds Roc drivers serially with `--debug` and the default speed
-optimization, then pins the timed runs to that CPU. It parses one deterministic document for each
-concrete README format, constructs the result and consumes a
-checksum. CSV collects string rows with `CSV.parse_string_records`; QIF and
-OFX use whole-document collection. The markup formats
-use validated fragments with explicit namespace roots for SVG and MathML.
-Documents are about 64 KiB, except HTTP, which uses a
-555-byte browser GET request with realistic headers and no body. Opaque body
-bytes would inflate throughput without adding parsing work. AsciiDoc parses
-without rendering, and Roc source produces a complete lossless syntax tree.
-These are representative workloads, not cross-format speed comparisons.
+optimization, then pins the timed runs to that CPU. Each driver parses a
+deterministic document and consumes a checksum. CSV collects string rows
+with `CSV.parse_string_records`. QIF and OFX collect whole documents.
+The markup formats use validated fragments with explicit namespace roots
+for SVG and MathML. AsciiDoc parses without rendering, and Roc source
+produces a complete lossless syntax tree.
+
+Documents are about 64 KiB except for the 555-byte HTTP browser GET request.
+The request includes realistic headers and omits the body. Opaque bytes
+would inflate throughput without adding parsing work.
 
 Each number is decimal MB/s from the median of seven calibrated batches
 targeting 200 ms after warmup. The iteration cap can produce shorter batches.
@@ -162,33 +151,31 @@ Reading stdin and printing results are outside the
 timer. Rejected inputs, unstable checksums and runs with more than 25% timing
 spread cannot supply a published number. The runner leaves inputs, build logs
 and full measurement receipts in `.roc-parser-tmp/readme-throughput/`.
-The local `results.json` records its source hash, compiler, hardware, input hashes
-and samples; changing Roc requires a new run.
-The default rebuilds and measures Roc and reuses qualified reference timings.
-`--refresh-references` explicitly builds and remeasures the reference parsers,
-replacing their cached measurements. Refresh needs the Go/Rust/Python comparison toolchains, Ruby 3.4
-or newer, and Zig 0.17.0 for the pinned compiler parser; `blueprint shell`
-provides the pinned Zig. `--python` selects an existing interpreter with the
-standard comparator pins; markup references use a separate virtual environment.
+The local `results.json` records source and input hashes, compiler, hardware
+and samples. Rerun the measurements after changing Roc.
+
+To refresh references, install the Go, Rust and Python toolchains, Ruby 3.4
+and Zig 0.17.0 for the pinned compiler parser. `blueprint shell`
+provides Zig. `--python` selects an existing interpreter with the standard
+comparator pins. Markup references use a separate virtual environment.
 `--reference-cache-dir` selects the shared measurement cache.
 
-The table selects the fastest successful collection reference from the measured
-candidates. Borrowed results remain labeled, and known canonical/checksum
-failures cannot win. Namespace-resolved DOM references for HTML, SVG and MathML
-perform tree construction; Roc additionally retains source and performs
-authoring validation. QIF's borrowed Rust reference uses floating-point amounts.
-Other parsers also construct their own tree models, including the compiler's
-tokenizer/AST versus RocSyntax's lossless indexed tree. These distinctions are
-retained with library versions and original reference receipts; no aggregate
-speed ratio assumes identical semantics or ownership. Current Roc DOM outputs
-are checked against cached independent canonical evidence on every run.
+The table selects the fastest successful collection reference for each
+format. It labels borrowed results and excludes known checksum or canonical
+tree failures. The runner checks Roc DOM results against cached independent
+trees on every run.
+
+Read each comparison with its library versions and measurement receipts.
+The HTML, SVG and MathML DOM references resolve namespaces and build trees.
+Roc also retains the source and validates authoring rules. QIF's borrowed Rust
+reference uses floating-point amounts. The compiler builds tokens and an AST,
+while RocSyntax builds a lossless indexed tree.
 
 == How a measurement works
 
-Every implementation, in Roc or in another language, is a small program that
-follows one protocol. It reads a document from standard input, starts a
-monotonic clock, parses the
-document a given number of times, stops the clock, and prints one JSON line:
+Each driver reads a document from standard input, starts a monotonic clock,
+parses the document a given number of times, stops the clock and prints one
+line of JSON.
 
 [source,json]
 ----
@@ -201,92 +188,71 @@ checksum. Comparators labelled `consume` discard each completed record and
 reuse buffers where the library permits. Roc's CSV, QIF and OFX consumption
 drivers pass preloaded input through the public streaming APIs in 64 KiB
 chunks, validate each record, and consume the same decoded field checksums as
-their collection drivers without collecting a document. Compare collection
-and consumption workloads separately; the financial references currently
-provide collection comparisons only.
+their collection drivers. Compare collection and consumption workloads
+separately. The financial references provide collection comparisons only.
 
-These drivers preload the source: their RSS includes the complete input and
-does not establish bounded file-source memory. Use
-`bench/roc/csv-file-stream.roc` for a file/stdin source that retains bounded
-read buffers and includes reading in its timing. Its checksum weights raw
-field bytes directly, including bytes that are not valid UTF-8.
+Because the drivers preload their source, reported RSS includes the entire
+input. Use `bench/roc/csv-file-stream.roc` to measure file or stdin parsing
+with bounded read buffers. Its timer includes input reads, and its checksum
+weights raw field bytes directly, including invalid UTF-8.
 
 QIF compares typed bank transactions with Quiffen and Rust `qif_parser`.
-Rust QIF retains borrowed strings and uses `f64` amounts rather than Roc’s
-exact monetary values. It is reported as `collect-borrowed` and excluded from
-ratios against owned collection. Rust `roxmltree` also borrows from the input
-and is excluded from owned-collection ratios. Either can appear as the fastest
-measured collection reference when the table labels these differences explicitly. The report lists each
-implementation's representation and workload.
-OFX compares bank/card statements with ofxtools, ofxparse, ofxgo, and Rust
+The Rust reference retains borrowed strings and uses `f64` amounts. Roc keeps
+exact monetary values. The report excludes `collect-borrowed` references
+such as Rust QIF and `roxmltree` from owned-collection ratios. Either can
+appear as the fastest collection reference with an explicit ownership label.
+
+OFX compares bank and card statements with ofxtools, ofxparse, ofxgo and Rust
 `ofx-rs`. Financial checksums include transaction counts and weighted UTF-8
-payee/name and memo bytes; exact amounts and dates are checked by the correctness
-reviews. CSV checksums include every decoded field byte. The Go QIF slot has no
-comparator because the surveyed Go reader does not provide the required coverage.
+payee or name and memo bytes. The correctness tests check exact amounts
+and dates. CSV checksums include every decoded field byte.
 
 When several Rust toolchains are installed, select the intended one explicitly,
 for example `RUSTUP_TOOLCHAIN=1.98.1 python3 scripts/bench.py --formats qif,ofx`.
 The report records the selected compiler and locked library versions.
 
-For each document and implementation, `scripts/bench.py`:
+For each document and implementation, `scripts/bench.py` follows these steps.
 
-. runs one parse to estimate its cost, and picks the number of parses per batch
-  so a batch takes about `--target-ms` (200 ms, or 20 ms with `--quick`);
-. runs one warmup batch and discards it;
-. runs `--repetitions` batches (7, or 3 with `--quick`), each in a fresh
-  process;
-. records the median time per parse, the minimum, maximum, standard deviation
-  and spread (`(max - min) / median`), throughput in MB/s (1,000,000 bytes per
-  second, from the median), and the peak resident set size of the batch
-  processes;
-. with `--allocations`, replays the document once through
-  link:{src}/bench/roc/alloc.roc[`bench/roc/alloc.roc`], a diagnostic built
-  with `roc build --fuzz`, and records how many times the Roc parser called
-  `roc_alloc` for it, using the target's `measure` command.
+. Time one parse to estimate the batch size. Each batch should take about
+  `--target-ms` (200 ms, or 20 ms with `--quick`).
+. Run one warmup batch and discard it.
+. Run `--repetitions` batches (7, or 3 with `--quick`) in fresh processes.
+. Record the median time per parse, minimum, maximum, standard deviation,
+  spread (`(max - min) / median`), median throughput in decimal MB/s and
+  peak resident set size.
+. With `--allocations`, replay the document once through the `measure` command
+  in link:{src}/bench/roc/alloc.roc[`bench/roc/alloc.roc`] to count calls to
+  `roc_alloc`.
 
-Peak RSS is the whole process, so it includes the language runtime: about
-1.5 MiB for Roc and Rust, 12–20 MiB for Go and Python, before any document is
-read. Compare it within a language or across document sizes, not as an
-absolute cost of a parser.
+Peak resident set size (RSS) includes the language runtime and the input.
+Compare it within a language across document sizes.
 
 == Corpora
 
-The corpus is generated by `build_corpus` in
-link:{src}/scripts/bench.py[`scripts/bench.py`] every run. Each generated
-document uses a random number generator seeded from its own name, so the
-bytes, and the SHA-256 recorded for each one in the report, are identical on
-every machine and run. Changing a generator changes the hashes, which marks
-results as not comparable with earlier ones.
+On each run, `build_corpus` in link:{src}/scripts/bench.py[`scripts/bench.py`]
+seeds a random number generator from each document's name. Check the SHA-256
+hashes before comparing runs. Changes to the generator can change the inputs.
 
-Each format has five kinds of document:
+`sample`:: Frozen files under
+link:{src}/bench/corpus/samples[`bench/corpus/samples/`] include a CSV order
+export, a YAML workflow, an SVG, a CycloneDX JSON bill of materials, a README
+and OFX and QIF bank statements. `HTTP_SAMPLES` preserves CRLFs in HTTP
+requests and responses.
+`small`, `medium`, `large`:: The harness generates documents of about 4 KiB,
+64 KiB and 1 MiB. Typical inputs include CSV rows with embedded newlines,
+YAML service configurations, XML catalogues, CycloneDX-style JSON bills of
+materials, Markdown with nested blocks and tables, HTTP requests with JSON
+bodies and chunked HTML responses.
+`pathological`:: These inputs isolate costs such as scanning wide CSV rows,
+nesting YAML to 100 levels and JSON to 128, decoding a 100,000-digit JSON
+number, parsing XML with thousands of attributes, matching unclosed Markdown
+emphasis or decoding thousands of one-byte HTTP chunks. See
+xref:performance.adoc#performance-complexity[Bound work on untrusted input]
+for limits to test.
 
-`sample`:: Small real-world-shaped files in
-link:{src}/bench/corpus/samples[`bench/corpus/samples/`]: a CSV order export,
-this repository's fuzz workflow (YAML), a design-tool-style SVG, a CycloneDX
-1.6 software bill of materials (JSON), this repository's README, and an HTTP
-browser request and JSON API response (kept in `HTTP_SAMPLES` so their CRLFs
-survive). They are frozen copies; do not update them.
-`small`, `medium`, `large`:: Generated documents of about 4 KiB, 64 KiB and
-1 MiB in the shape of typical data: CSV rows with quoted fields and embedded
-newlines, YAML service configuration with flow collections and block
-scalars, an XML catalogue with attributes and entities, a CycloneDX-style
-JSON bill of materials whose components carry licences, nested properties,
-integers beyond 64 bits, long decimals and escaped or non-ASCII strings, a
-Markdown document with headings, lists, code, quotes and tables, and HTTP
-`POST` requests with a JSON body and chunked HTML responses.
-`pathological`:: Inputs that stress one mechanism: very wide CSV rows and
-long runs of escaped quotes, YAML nesting at the 100-level limit and long
-flow sequences, deeply nested XML and thousands of attributes, JSON arrays
-nested to the 128-level limit, a 200,000-number array, objects with 20,000
-keys or 20,000 empty-array members, strings full of escapes or surrogate
-pairs and a 100,000-digit number, unclosed Markdown emphasis and nested
-brackets, and HTTP messages with many headers or thousands of one-byte
-chunks. Several of these were super-linear before the fuzzing work described
-in <<performance-complexity>>.
-
-The corpus and a `manifest.json` with every document's size and hash are
-written to `.roc-parser-tmp/bench/<label>/corpus/`, so you can feed a
-document to a driver by hand:
+The harness writes each document and a `manifest.json` of sizes and hashes
+to `.roc-parser-tmp/bench/<label>/corpus/`. To run the YAML driver on the
+generated medium input after a full run, use the files under `full/`.
 
 [source,console]
 ----
@@ -295,16 +261,10 @@ $ .roc-parser-tmp/bench/full/bin/roc-yaml 100 < .roc-parser-tmp/bench/full/corpu
 
 == Roc drivers
 
-link:{src}/bench/roc[`bench/roc/`] holds one driver per format, each a few
-lines calling the format's public entry point: `CSV.parse_str`, `Yaml.parse_str`, `Xml.parse_str`,
-`JsonValue.parse_str`, `Markdown.parse_str`, and `HTTP.Request.parse_bytes` or
-`HTTP.Response.parse_bytes`, each with explicit props. The timing loop is shared in
-`bench/roc/Bench.roc`. The harness builds each driver with
-`roc build` and its default speed optimization. Measure production throughput
-with that optimized binary.
-
-When an entry point is renamed, only the call in that format's driver (and the
-matching line in `alloc.roc`) changes.
+The format drivers under link:{src}/bench/roc[`bench/roc/`] use a common
+timing loop in `Bench.roc`. The harness builds them with speed optimisation
+by default. When changing a parser entry point, update both the driver and
+the allocation probe in `alloc.roc`.
 
 == Comparison programs
 
@@ -315,76 +275,67 @@ matching line in `alloc.roc`) changes.
 |Rust
 |`bench/compare/rust/`
 |csv, yaml-rust2, serde_yaml, quick-xml, roxmltree, serde_json,
-pulldown-cmark, comrak and httparse, pinned exactly in `Cargo.toml` and
-`Cargo.lock`; built with `cargo build --release --locked`, thin LTO and one
+pulldown-cmark, comrak, httparse, qif_parser and ofx-rs, pinned in
+`Cargo.toml` and `Cargo.lock`. Built with `cargo build --release --locked`, thin LTO and one
 codegen unit.
 
 |Go
 |`bench/compare/go/`
-|encoding/csv, gopkg.in/yaml.v3, encoding/xml, encoding/json, goldmark and
-net/http, pinned by `go.mod` and `go.sum`.
+|encoding/csv, gopkg.in/yaml.v3, encoding/xml, encoding/json, goldmark,
+net/http and ofxgo, pinned by `go.mod` and `go.sum`.
 
 |Python
 |`scripts/bench_python.py` and `bench/compare/python/requirements.txt`
-|csv, PyYAML (pure Python and libyaml), xml.etree, json, markdown-it-py and
-h11. The
-program is under `scripts/` because repository policy keeps every Python file
-there. The harness installs the pins into a virtual environment in
-`~/.cache/roc-parser/bench-venv` (outside the checkout, for the same reason);
-pass `--python` to use another interpreter.
+|csv, PyYAML (pure Python and libyaml), xml.etree, json, markdown-it-py,
+h11, Quiffen, ofxtools and ofxparse. The harness installs dependencies in a virtual environment for each
+interpreter under `~/.cache/roc-parser/` by default. Pass `--python` to
+use another interpreter.
 |===
 
-Each program builds the same kind of in-memory structure as roc-parser:
+Check each library's result type before comparing collection workloads.
 
-* *CSV:* every field copied into an owned string, rows into lists.
-* *YAML:* the library's generic value tree, walked once.
-* *XML:* a tree of elements, attributes and text. roxmltree and
-  ElementTree build one; for quick-xml and encoding/xml, which are streaming
-  tokenizers, the program builds an owned tree from the events.
-* *JSON:* the library's generic value tree, walked once. serde_json is
-  built with `preserve_order` and `arbitrary_precision`, so like `JsonValue`
-  it keeps member order and every digit of a number (it does rewrite an
-  exponent such as `1E5` as `1e+5`). It is also built with `unbounded_depth`,
-  because its own limit stops one level short of the 128-level document.
-  encoding/json decodes into
-  `interface{}` with `UseNumber`, which keeps number text but puts members in
-  unordered maps. Python's `json.loads` converts numbers to `int` and `float`;
-  the program lifts CPython's 4,300-digit limit on integer conversion so the
-  100,000-digit number is measured. None of them rejects a repeated key: the
-  last value wins.
-* *Markdown:* comrak and goldmark build an AST. pulldown-cmark and
-  markdown-it-py produce a flat event or token list, which is collected and,
-  for pulldown-cmark, copied into owned events.
-* *HTTP:* the request line or status line, headers and the body, decoded
-  from `Content-Length` or chunked framing and copied. httparse only parses
-  the head, so the program frames the body itself with httparse's chunk-size
-  parser.
-
-These choices, and where they still differ, are listed in
-<<performance-fairness>>. Read them before quoting a ratio.
+CSV:: Drivers copy every field into an owned string and collect rows in lists.
+YAML:: Drivers walk the library's generic value tree once.
+XML:: roxmltree and ElementTree build trees of elements, attributes and text.
+The quick-xml and encoding/xml drivers build owned trees from token events.
+JSON:: Drivers walk each value tree once. serde_json with `preserve_order` and
+`arbitrary_precision` keeps member order and digits, but can rewrite exponents
+such as `1E5` as `1e+5`. Its `unbounded_depth` feature accepts the 128-level
+document. Go's encoding/json with `UseNumber` preserves number text and stores
+members in unordered maps. Python's `json.loads` converts numbers to `int` and
+`float`. The driver lifts CPython's 4,300-digit limit to measure the
+100,000-digit number. All three references keep the last value of a repeated key.
+Markdown:: comrak and goldmark build an AST. The other drivers collect a flat
+list of owned pulldown-cmark events or markdown-it-py tokens.
+HTTP:: Drivers copy the start line, headers and body after decoding
+`Content-Length` or chunked framing. httparse parses only the head, so the
+driver uses the library's chunk-size parser to frame the body.
 
 To add a comparator, add a function to the language's program, register its
 name in `COMPARATORS` in `scripts/bench.py` with a one-line description of what
-it measures, pin the library, and run `--quick --langs <lang>` to check that it
+it measures, pin the library, and run `--quick --langs <lang> --refresh-references` to check that it
 accepts the samples.
 
 == Add a benchmark
 
-* *A document:* add a generator branch or a pathological entry in
-  `scripts/bench.py`, or a frozen file to `bench/corpus/samples/` with a
-  licence that allows it, noted in that folder's README. Keep generated
-  documents deterministic: draw randomness only from the `rng` passed in.
-* *A format:* add `bench/roc/<format>.roc` calling the public entry point
-  through `Bench.run!`, a branch in `alloc.roc`, a generator and samples, and
-  at least one comparator per language.
+To add a document, extend a generator or pathological case in
+`scripts/bench.py`. Draw randomness only from the supplied `rng`. For a
+frozen sample in `bench/corpus/samples/`, verify that its licence permits
+redistribution and record the licence in that directory's README.
+
+To add a format, create `bench/roc/<format>.roc` calling the public entry
+point through `Bench.run!`. Add a branch in `alloc.roc`, a generator,
+samples and a comparator for each supported language. Add a sized workload
+to `bench/workloads/formats.roc` and exercise any chunk decoder in
+`bench/workloads/streaming.roc`.
 
 `scripts/tests/test_bench.py` checks that the corpus is deterministic, that
 every format has every kind of document, and that each format has a driver
-and comparators; run it with `python3 -m unittest discover -s scripts/tests`.
+and comparators. Run it with `python3 -m unittest discover -s scripts/tests`.
 
 == Read a report
 
-Each run writes three things to `.roc-parser-tmp/bench/<label>/`:
+Look in `.roc-parser-tmp/bench/<label>/` for the report and build logs.
 
 `results.json`:: Metadata (date, machine and CPU, OS, Roc, Go, Rust and
 Python versions, every crate, module and package version, the commit and
@@ -394,98 +345,127 @@ the comparison table.
 `report.md`:: The same as Markdown tables.
 `logs/`:: Build output and allocation diagnostics.
 
-The *comparison* table gives, per format and library, the geometric mean over
-the non-pathological documents that both implementations accepted of the
-ratio of median times. "roc-parser is 3x slower" means the library parsed
-those documents three times as fast. Pathological documents are left out of
-the mean because they measure worst cases, which differ by design between
-parsers; read them individually.
+The *comparison* table reports a geometric mean of median time ratios for
+each format and library. It includes the non-pathological documents that
+both implementations accepted. A ratio of 3 for Roc time divided by library
+time means Roc took three times as long. Compare pathological documents
+individually because libraries have different worst cases.
 
-In the per-document table, check these before trusting a number:
+Before comparing reports, check the per-document results.
 
-* *Result:* `rejected` means the implementation refused the document (for
-  example ElementTree's nesting limit, or a strictness difference). A
-  rejection is often much faster than a parse, so the times are not
-  comparable.
-* *Spread:* above about 10%, the machine was busy or the batch too short;
-  rerun on an idle machine or raise `--target-ms`.
-* *Corpus hashes and versions:* two reports can be compared only when their
-  corpus hashes match and only the variable under test changed.
+Result:: A `rejected` input can return early. Compare only successful parses.
+Spread:: If spread exceeds about 10%, rerun on an idle machine or raise
+`--target-ms` for longer batches.
+Corpus hashes and versions:: Check that hashes match and only the variable
+under test changed.
 
 == Continuous integration
 
 Cross-language performance and correctness comparisons are local-only. CI,
 nightly compatibility checks and releases do not build or run the references.
 
-Every pull request runs `--quick --langs roc --fail-on-error` as the `bench`
-section of `blueprint run check` (see <<contributing>>). It fails only when a
-Roc driver does not build, crashes, or exceeds its 60-second batch limit, which
-catches a parser that has turned quadratic without gating on noisy timings.
+The `bench` section of xref:contributing.adoc#contributing-check[`blueprint run check`]
+runs the scaling smoke check and the Roc drivers with
+`--quick --opt dev --langs roc --timeout 60 --fail-on-error`. This catches
+build failures, crashes and timeouts. Use an optimized build for measurements.
 
 [#benchmarks-blueprint]
 == Reproducible environment with Blueprint
 
-link:{src}/Blueprint.roc[`Blueprint.roc`] at the repository root describes the
-`bench` environment for
-https://github.com/lukewilliamboswell/roc-blueprint[roc-blueprint] 0.13.0: Go,
-Rust (cargo and rustc), Python and Git from Nix, at the nixpkgs revision the
-committed `Blueprint.lock` records, and Roc from your machine. It declares
-`x86_64-linux` and `aarch64-darwin` (Apple silicon Macs), and needs Nix
-with flakes enabled. Install the `blueprint` binary as <<contributing>>
-describes, put the latest Roc nightly on `PATH` as `roc`, and run:
+The `bench` environment in link:{src}/Blueprint.roc[`Blueprint.roc`] uses
+Nix with flakes enabled on x86-64 Linux or Apple silicon macOS. Install
+xref:contributing.adoc#contributing[Blueprint and Roc], then run these
+commands from the repository root.
 
 [source,console]
 ----
-$ blueprint run bench-quick              # small corpus
-$ blueprint run bench                    # full comparison, with --allocations
-$ blueprint run bench -- --only csv      # extra arguments go to scripts/bench.py
-$ blueprint shell bench                  # every toolchain on PATH
-$ blueprint update                       # refresh Blueprint.lock
+$ blueprint run bench-quick -- --refresh-references
+$ blueprint run bench -- --refresh-references
+$ blueprint run bench -- --formats csv
+$ blueprint shell bench
 ----
 
-The first run downloads the toolchains; later runs start in a few seconds.
-Generated files go to `.blueprint/`, which is not committed. Leave `ROC` unset
-when you run `blueprint`: Blueprint reads `ROC` to choose the compiler that
-evaluates `Blueprint.roc` itself.
+`Blueprint.lock` pins the nixpkgs revision for Go, Rust, Python and Git.
+`Cargo.lock`, `go.sum` and `requirements.txt` pin the comparator libraries.
+The compiler under test is `roc` from your `PATH`. Leave `ROC` unset when
+running Blueprint so it can select the compiler for `Blueprint.roc`.
 
-*Compiler.* Roc is not pinned. The local tasks use `roc` from your `PATH`; the
-report names the compiler measured. Use the latest nightly to match package CI.
+The `bench` and `bench-quick` tasks pass `--blueprint` to `scripts/bench.py`.
+The report's `Environment` line and `metadata.environment` in `results.json`
+then record the SHA-256 of `Blueprint.lock` and its nixpkgs revision.
+Without Nix, install the toolchains yourself and run `scripts/bench.py`
+directly. The report records `outside blueprint` and the toolchain paths.
 
-Go, Rust and Python follow the nixpkgs revision in `Blueprint.lock`. Library
-versions are pinned by `Cargo.lock`, `go.sum` and `requirements.txt` as above,
-so a Blueprint run and a plain run measure the same library code. The Python
-packages go into one virtual environment per interpreter, under
-`~/.cache/roc-parser/`.
+[#benchmarks-growth]
+== Measure how a cost grows
 
-*Provenance.* The `bench` and `bench-quick` tasks pass `--blueprint` to
-`scripts/bench.py`. The report's `Environment` line, and
-`metadata.environment` in `results.json`, then record the SHA-256 of
-`Blueprint.lock` and the nixpkgs revision it pins; a run without the flag says
-`outside blueprint`. Both record the path of each toolchain, so you can check
-that it came from `/nix/store`.
+Run the link:{src}/bench/workloads[roc-star workloads] to check for
+superlinear growth. Blueprint builds each suite with `--opt=speed --debug`.
+Use a second `--` after the suite name to pass arguments to roc-star.
+For a quick check of all three suites, `blueprint run scaling -- smoke`
+builds with `--opt=dev` and runs each workload once at size 32
+(`--sizes=32 --min-runs=1 --max-runs=1`) without checking growth.
 
-Without Nix, install the toolchains yourself and run `scripts/bench.py` as
-shown in <<benchmarks>>; the report records every version either way.
+[source,console]
+----
+$ blueprint run scaling
+$ blueprint run scaling -- combinators
+$ blueprint run scaling -- formats -- --list
+$ blueprint run scaling -- streaming -- "json array string" --agent
+----
+
+`combinators`:: Vary token count, alternatives, nesting depth or the length
+of a prefix scanned before backtracking. The failure case includes locating
+the error at the end of the input.
+`formats`:: Vary document size for every format. Cases include duplicate
+AsciiDoc section IDs, unmatched Markdown delimiters, large XML attribute
+sets, repeated markup warnings and tiny HTTP chunks. Fixed sample documents
+provide separate timings.
+`streaming`:: Split each input into one-byte chunks before measurement.
+Collect the decoder's results, including fields and tokens that span
+thousands of chunks.
+
+The runner measures `run` and excludes input generation and result release.
+Document parsers and streaming decoders fit growth against input bytes.
+For example, doubling the depth of a nested YAML mapping roughly quadruples
+its indentation. Four workloads measure operations on prepared values.
+
+* `json sorted keys` parses an object during setup and measures encoding
+  with `sort_keys: True` against the original input length.
+* `xml sorted attributes` parses a namespaced document during setup and
+  measures encoding with attributes ordered by local name.
+* `asciidoc duplicate section ids` parses during setup, then measures HTML
+  rendering as the number of identically named sections grows.
+* `asciidoc updated attributes` varies the number of initial attributes.
+  It parses a document that adds an attribute and materializes the resulting
+  attributes on a paragraph.
+
+Each sized workload declares `max_growth: Linear`. roc-star compares retired
+instructions against this limit when hardware counters are available and
+uses elapsed time otherwise. Check the verdict and the individual fits in
+`.roc-parser-tmp/workloads/<suite>/bench.json`. An inconclusive fit needs
+more sizes or less measurement noise. Compare requested bytes with peak
+live bytes to spot repeated copies. A passing run covers the measured
+shapes and size ranges.
 
 == Profile one workload
 
 For a closer look at one parser, build its driver with debug information and
-sample it. On macOS, https://github.com/mstange/samply[samply] works on the
-optimised binaries:
+sample it. On macOS, https://github.com/mstange/samply[samply] can profile
+an optimized build of the YAML driver.
 
 [source,console]
 ----
-$ "$ROC" build --debug bench/roc/yaml.roc --output=.roc-parser-tmp/yaml-prof
+$ roc build --debug bench/roc/yaml.roc --output=.roc-parser-tmp/yaml-prof
 $ samply record .roc-parser-tmp/yaml-prof 1000 < .roc-parser-tmp/bench/full/corpus/yaml/generated-medium.yaml
 ----
 
-Some Roc functions keep hashed linker names even with `--debug`; `nm -n` maps
-recorded offsets back to symbols.
+Use `nm -n` to map recorded offsets back to symbols if a function keeps a
+hashed linker name with `--debug`.
 
-`scripts/bench_yaml.py` is an older, YAML-only harness kept for comparing two
-revisions of the YAML parser with `--replace-dep`
-(`--parser-root <checkout>/package`) on the YAML microbenchmark fixtures, and
-for its allocation counter, `fuzz/yaml-alloc.roc`. Its reports go to
+To compare YAML parser revisions, run `scripts/bench_yaml.py` with
+`--parser-root <checkout>/package`. It uses `--replace-dep` on the YAML
+fixtures and the `fuzz/yaml-alloc.roc` allocation probe. Reports go to
 `.roc-parser-tmp/yaml-bench/<label>/`.
 
 [#markup-runtime-comparison]
@@ -495,7 +475,7 @@ Compare HTML, SVG and MathML runtime parsing against the pinned Rust, Go and
 Python DOM libraries with `scripts/compare_markup_performance.py`. Install
 Python with venv support, Cargo and Go, and use a Roc compiler built in
 `ReleaseFast` mode. Preparation installs the hash-pinned Python dependencies
-and builds the drivers; measurement runs separately:
+and builds the drivers. Run the measurements in a separate command.
 
 [source,sh]
 ----
@@ -505,27 +485,27 @@ python3 scripts/compare_markup_performance.py run
 ----
 
 These are local runs. Reports and dependency caches stay under
-`.roc-parser-tmp/markup/dom-compare/`; pass `--work` before each subcommand to
-use another directory. Keep sources unchanged between preparation and timing:
-the harness checks source and binary hashes and retains the compiler identity,
+`.roc-parser-tmp/markup/dom-compare/`. Pass `--work` before each subcommand to
+use another directory. Keep sources unchanged between preparation and timing.
+The harness checks source and binary hashes and retains the compiler identity,
 dependency locks, inputs, canonical trees and every sample.
 
 The full comparison covers 16 geometric and document inputs. Every adapter must
 first agree with an independent complete-tree model on namespace URI, local
 names, attributes, exact text and child order. The projection consistently omits
 namespace declarations, comments, processing instructions and doctype metadata.
-Seven warmed samples use shuffled
-implementation order. Parsing, DOM allocation, consumption and ordinary result
-destruction or collection are timed; compilation, startup, imports, input reads
-and decoding precede the timer. Roc applications use `--debug` and the default
+The harness shuffles implementation order across seven warmed samples.
+The timer includes parsing, DOM allocation, consumption and ordinary result
+destruction or collection. Compilation, startup, imports, input reads and
+decoding precede the timer. Roc applications use `--debug` and the default
 speed optimization.
 
-`results.json` records `bytes_per_second`; divide by 1,000,000 for MB/s. Higher
+`results.json` records `bytes_per_second`. Divide by 1,000,000 for MB/s. Higher
 throughput is better. The default gate requires the full Roc parser's median
 elapsed time to be at most 1.5 times the fastest eligible reference on every
-input; use `run --threshold 1.0` to require parity. A failing gate returns a
-nonzero exit and retains the results. The full Roc lane includes source tracking
-and authoring validation; the raw lane is diagnostic and does not replace it.
+input. Use `run --threshold 1.0` to require parity. A failing gate returns a
+nonzero exit and retains the results. The full Roc parser tracks source and
+validates authoring rules. Use the raw measurement to isolate those costs.
 Compilation and checked-literal costs from `scripts/bench_markup.py` are separate
 measurements.
 
@@ -536,8 +516,8 @@ parser with the pinned compiler parser on each identical input. Build the oracle
 with `scripts/roc_syntax/build_oracle.py --optimize ReleaseFast` first, then pass
 its executable through `--oracle-command` and the ordinary Roc syntax correctness
 worker through `--probe-command`. The comparison builds its own Roc driver using
-the default speed optimization; `--candidate-binary` explicitly reuses an
-existing optimized driver and marks its build provenance unverified in the report.
+the default speed optimization. Use `--candidate-binary` to reuse a driver. The
+report marks that build as unverified.
 
 [source,sh]
 ----
@@ -547,19 +527,17 @@ python3 scripts/compare_roc_syntax_performance.py \
   --oracle-command .roc-parser-tmp/syntax-oracle/install/bin/roc-syntax-oracle
 ----
 
-The default local run covers 33 geometric and document inputs. Repeat
-`--fixtures path.json` to include selected curated or extracted corpora, retaining
-each mode. Every input must first agree on acceptance and complete consumption;
-accepted inputs must also agree on their normalized tree. The oracle bounds
-its projection depth at 256; documented depth cutoffs match the corresponding
-candidate subtree and are counted explicitly in the report. Those inputs are
-labelled `partial_depth_limited`, not complete structural validation; this
-local timing eligibility rule does not relax the ordinary grammar gates. Unknown grammar
-variants remain errors. Timing excludes
-JSON, source encoding, startup and I/O. Each parser repeatedly tokenizes, parses,
-and releases its result while observing only constant-time result counts.
-Neither parser performs a full AST traversal inside this timing lane; the
-existing geometric benchmark remains separate.
+The default run covers 33 geometric and document inputs. Repeat
+`--fixtures path.json` to include curated or extracted corpora in their
+original modes. Both parsers must agree on acceptance and consumption.
+For accepted inputs the normalized trees must also agree. The oracle stops
+projecting at depth 256. The report counts these cutoffs and labels affected
+inputs `partial_depth_limited`. This exception applies only to local timing
+eligibility. Unknown grammar variants remain errors.
+
+The timer covers tokenization, parsing, reading constant-time result counts
+and releasing each result. It excludes tree traversal, JSON, source encoding,
+startup and I/O.
 
 Batches calibrate to at least 20 milliseconds, warm up, and collect five samples.
 Reports retain every sample, source hash, build receipt, median ratio and a
@@ -568,10 +546,6 @@ A one-microsecond reference floor avoids division by zero and exaggerated tiny
 input ratios. The default `--max-reference-ratio 1.5` requires runtime within 1.5 times
 the optimized reference on every input. Exceeding its lower-bound ratio returns a
 nonzero exit and saves the exact request and timings under `failures/` for replay.
-On 19 October 2026 all 33 inputs passed the 1.5 lower-bound ratio on a loaded
-host (load average about 11). Medians on that host still exceeded 1.5 for some
-adjacent-statement and unclosed inputs, so compare retired instructions when the
-host is busy: those families run 1.1 to 1.35 times the reference's instructions.
 Use `--replay failures/<hash>-<mode>.json` to time a saved input again.
 
 `--smoke` selects only two tiny inputs and one one-millisecond sample, checks the

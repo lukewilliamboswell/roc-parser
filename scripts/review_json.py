@@ -557,7 +557,7 @@ def probe(executable: Path, data: bytes, flags: list[str], timeout: float = PROB
 def build(roc: str, work: Path) -> Path:
     executable = work / "bin" / "probe"
     executable.parent.mkdir(parents=True, exist_ok=True)
-    command = [roc, "build", str(DATA / "probe.roc"), "--output=" + str(executable)]
+    command = [roc, "build", "--opt=dev", str(DATA / "probe.roc"), "--output=" + str(executable)]
     completed = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, check=False)
     log = work / "probe-build.log"
     log.write_text(completed.stdout + completed.stderr)
@@ -821,8 +821,8 @@ def fuzz_config(target):
     return rows[0]
 
 
-def fuzz_binary(roc: str, target: str, no_build: bool = False) -> Path:
-    command = [str(ROOT / "scripts/fuzz.roc"), "build", target, "--roc", roc]
+def fuzz_binary(target: str, no_build: bool = False) -> Path:
+    command = [str(ROOT / "scripts/fuzz.roc"), "build", target]
     if no_build:
         command.append("--no-build")
     subprocess.run(command, cwd=ROOT, check=True)
@@ -832,11 +832,11 @@ def fuzz_binary(roc: str, target: str, no_build: bool = False) -> Path:
 def corpus(args) -> int:
     """Render each corpus input with the fuzz target's `show`, then compare probe and oracle."""
     executable = build(args.roc, args.work_dir)
-    target = fuzz_binary(args.roc, args.target, args.no_build)
+    target = fuzz_binary(args.target, args.no_build)
     counts: Counter = Counter()
     mismatches = []
     for path in sorted(item for item in args.corpus.iterdir() if item.is_file()):
-        shown = subprocess.run([str(target), f"--target={args.target}", "show", str(path)], capture_output=True, text=True, errors="replace", check=False)
+        shown = subprocess.run([str(target), f"--target={args.target}", "show", str(path)], capture_output=True, text=True, errors="replace", check=True)
         try:
             document = parse_show(shown.stdout + "\n" + shown.stderr)
         except ValueError as error:
@@ -853,7 +853,7 @@ def corpus(args) -> int:
     output = args.work_dir / "corpus" / (args.target + ".json")
     write_json(output, {"target": args.target, "corpus": str(args.corpus), "counts": dict(counts), "mismatches": mismatches})
     print(json.dumps({"counts": dict(counts), "report": str(output)}, indent=2))
-    return int(bool(mismatches))
+    return int(not counts["pass"] or bool(mismatches))
 
 
 # Campaign -------------------------------------------------------------------
@@ -1009,7 +1009,7 @@ def seed_corpus(target: str, corpus_dir: Path) -> None:
 
 
 def fresh_evidence_dir(work: Path) -> Path:
-    """The run's evidence folder, emptied: `roc-fuzz ci` refuses a non-empty one.
+    """The run's evidence folder, emptied: the roc-star runner refuses a non-empty one.
 
     The corpus beside it is kept, so repeated campaigns build on each other.
     """
@@ -1018,11 +1018,11 @@ def fresh_evidence_dir(work: Path) -> Path:
     return evidence
 
 
-def fuzz_run(roc: str, target: str, seconds: float, seed: int, output: Path, smoke: bool) -> dict:
+def fuzz_run(target: str, seconds: float, seed: int, output: Path, smoke: bool) -> dict:
     """One libFuzzer run of a registered target, with the native runner's limits and dictionary."""
     work = output / target
     try:
-        binary = fuzz_binary(roc, target)
+        binary = fuzz_binary(target)
     except RuntimeError as error:
         return {"target": target, "return_code": 2, "error": str(error)}
     config = fuzz_config(target)
@@ -1047,11 +1047,11 @@ def campaign(args) -> int:
     output = args.work_dir / "campaign"
     executable = build(args.roc, args.work_dir)
     if args.smoke:
-        fuzz = [fuzz_run(args.roc, target, 0, args.seed, output, True) for target in FUZZ_TARGETS]
+        fuzz = [fuzz_run(target, 0, args.seed, output, True) for target in FUZZ_TARGETS]
         diff = differential(executable, 30, args.seed, output, limit=1500)
     else:
         share = args.seconds * 0.6 / len(FUZZ_TARGETS)
-        fuzz = [fuzz_run(args.roc, target, share, args.seed, output, False) for target in FUZZ_TARGETS]
+        fuzz = [fuzz_run(target, share, args.seed, output, False) for target in FUZZ_TARGETS]
         diff = differential(executable, args.seconds * 0.4, args.seed, output)
     report = {"metadata": metadata(args.roc, executable), "budget_seconds": None if args.smoke else args.seconds, "smoke": args.smoke, "fuzz": fuzz, "differential": diff}
     write_json(output / "campaign.json", report)

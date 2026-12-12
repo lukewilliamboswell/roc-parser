@@ -1,3 +1,4 @@
+import InputCapacity
 import MarkupGrammar
 import Diagnostic
 import Parser
@@ -9,6 +10,51 @@ import MarkupHtmlError
 ## Trees use XML expanded names. Source retains the exact original bytes;
 ## decoded trees are deliberately separate from this lossless representation.
 MarkupCore :: [].{
+
+	## After a prefix of real tokens, estimate the remaining tags and text
+	## runs once. Quoted brackets can skew the estimate, so bound lookahead
+	## and storage. The tokenizer still decides every boundary and limit.
+	reserve_tree : List(Node), List(Token), List(U8), U64, U64 -> { nodes : List(Node), tokens : List(Token) }
+	reserve_tree = |nodes, tokens, bytes, start, max_nodes| {
+		var $pos = start
+		var $tags = 0.U64
+		var $ends = 0.U64
+		var $closing = 0.U64
+		var $text = 0.U64
+		while $pos - start < 262_144 and $tags < 16_384 and $pos + 16 < bytes.len() {
+			block = U8x16.load(bytes, $pos) ?? break
+			next = U8x16.load(bytes, $pos + 1) ?? break
+			left = U8x16.eq_lanes(block, U8x16.splat('<'))
+			right = U8x16.eq_lanes(block, U8x16.splat('>'))
+			close = left.bitwise_and(U8x16.eq_lanes(next, U8x16.splat('/')))
+			text_start = right.bitwise_and(U8x16.eq_lanes(next, U8x16.splat('<')).bitwise_not())
+			$tags = $tags + left.to_bitmask().count_one_bits().to_u64()
+			$ends = $ends + right.to_bitmask().count_one_bits().to_u64()
+			$closing = $closing + close.to_bitmask().count_one_bits().to_u64()
+			$text = $text + text_start.to_bitmask().count_one_bits().to_u64()
+			$pos = $pos + 16
+		}
+		# Include room for the partial block and text at the start of the slice.
+		tags = U64.min($tags, $ends)
+		runs = U64.min($text, tags) + 8
+		remaining = max_nodes - U64.min(max_nodes, nodes.len())
+		{
+			nodes: nodes.reserve(U64.min(remaining, U64.min($tags - $closing, tags) + runs)),
+			tokens: tokens.reserve(U64.min(tags + runs, 2 * U64.min(max_nodes, tags + runs) + 2)),
+		}
+	}
+
+	## Release any substantial excess from an overestimate before handing
+	## the finished direct parse to the caller.
+	direct_result : List(U8), List(Token), List(Node), List(U64) -> Parsed
+	direct_result = |bytes, tokens, nodes, roots| {
+		sized = tokens.len() > 128
+		{
+			source: Source.from_tokens(bytes, if (sized) InputCapacity.finish(tokens) else tokens),
+			tree: { nodes: if (sized) InputCapacity.finish(nodes) else nodes, roots },
+			diagnostics: [],
+		}
+	}
 
 	## Parsing syntax. HTML uses browser naming and void-element conventions.
 	Syntax : [XmlSyntax, HtmlSyntax]
@@ -123,29 +169,7 @@ MarkupCore :: [].{
 
 		## Locate a byte offset using the common one-based UTF-8 position convention.
 		position : Source, U64 -> { line : U64, column : U64 }
-		position = |source, offset| {
-			end = if (offset < source.bytes.len()) offset else source.bytes.len()
-			var $index = 0
-			var $line = 1
-			var $column = 1
-			while $index < end {
-				byte = source.bytes.get($index) ?? 0
-				if byte == '\r' {
-					$line = $line + 1
-					$column = 1
-					if $index + 1 < end and source.bytes.get($index + 1) == Ok('\n') {
-						$index = $index + 1
-					}
-				} else if byte == '\n' {
-					$line = $line + 1
-					$column = 1
-				} else {
-					$column = $column + 1
-				}
-				$index = $index + 1
-			}
-			{ line: $line, column: $column }
-		}
+		position = |source, offset| position_from(source.bytes, 0, { line: 1, column: 1 }, U64.min(offset, source.bytes.len()))
 
 	}
 
@@ -163,8 +187,14 @@ MarkupCore :: [].{
 
 	## Internal consistency and unsupported-entrypoint failures.
 	UnsupportedReason : [InvalidTreeIndex, InvalidChildIndex, MissingRoot, HtmlParserRequired, TemplateSourceChanged, InvalidTemplateSlot, InvalidCloneMapping, DeferredProjectionRequired, ProjectedCycle, InvalidProjectedIndex, InvalidSlotParent, MissingXmlStart, MissingScriptEnd]
+
+	## The root actually found where a specific element was required.
 	ActualRoot : [Fragment, Text, Element(Name)]
+
+	## The parser or template resource whose budget was exceeded.
 	Resource : [Xml(XmlCore.Limit), SourceBytes, ParserWork, Nodes, Diagnostics, TemplateSlots, TemplateWork]
+
+	## Why an interpolation cannot occupy the specified slot.
 	InterpolationProblem : [RawTextHole, MissingStaticSegment, TextHoleForbidden(Str), RecoveryRequired, SplitCharacterReference, InvalidHolePosition, MultipleAttributeHoles, MarkupDelimiterHole, IncompleteHoleMarkup, LostAttributeHole, CdataHoleNamespace]
 
 	## Structured reason for rejection. Presentation is separate.
@@ -172,6 +202,53 @@ MarkupCore :: [].{
 
 	## One-based lines and UTF-8 byte columns refer to authored source.
 	Error : Diagnostic(Problem)
+
+	## Resolve byte offsets to line and column without changing diagnostic order.
+	## For multiple offsets, index the source once and scan at most one block per warning.
+	locate_diagnostics : List(U8), List(Error), [WithOffset, LineColumnOnly] -> List(Error)
+	locate_diagnostics = |bytes, diagnostics, coordinates| {
+		var $count = 0.U64
+		var $end = 0.U64
+		for diagnostic in diagnostics {
+			match diagnostic.location {
+				ByteOffset(offset) => {
+					$count = $count + 1
+					$end = U64.max($end, offset)
+				}
+				_ => {}
+			}
+		}
+		if $count == 0 {
+			return diagnostics
+		}
+		var $checkpoints = []
+		first = { line: 1.U64, column: 1.U64 }
+		if $count > 1 {
+			var $index = 0.U64
+			var $point = first
+			while $index + block_bytes <= U64.min($end, bytes.len()) {
+				$point = position_from(bytes, $index, $point, $index + block_bytes)
+				$checkpoints = $checkpoints.append($point)
+				$index = $index + block_bytes
+			}
+		}
+		diagnostics.map(
+			|diagnostic| match diagnostic.location {
+				ByteOffset(offset) => {
+					end = U64.min(offset, bytes.len())
+					block = U64.min($checkpoints.len(), end // block_bytes)
+					point = if (block == 0) first else $checkpoints.get(block - 1) ?? first
+					at = position_from(bytes, block * block_bytes, point, end)
+					location = match coordinates {
+						WithOffset => Text({ offset, line: at.line, column: at.column })
+						LineColumnOnly => LineColumn(at)
+					}
+					{ ..diagnostic, location }
+				}
+				_ => diagnostic
+			},
+		)
+	}
 
 	## Configurable validation and resource limits, strict by default.
 	## exact_structure rejects repaired HTML nesting before derived projection.
@@ -213,7 +290,11 @@ MarkupCore :: [].{
 
 	## Indexed nodes with document/fragment roots in authored order.
 	Tree := { nodes : List(Node), roots : List(U64) }.{
+
+		## Compare root indices and all node data, including origins.
 		is_eq : _
+
+		## Hash the roots and nodes using the same fields as equality.
 		to_hash : _
 
 		## The only element root, ignoring comments and processing instructions.
@@ -314,6 +395,45 @@ MarkupCore :: [].{
 	## Render a structured failure for a compiler quotation diagnostic.
 	quoted_error : Str, Error -> [BadQuotedBytes(Str)]
 	quoted_error = |format, error| Parser.Quotation.error({ format, line: (Diagnostic.line_column(error.location) ?? { line: 1, column: 1 }).line, column: (Diagnostic.line_column(error.location) ?? { line: 1, column: 1 }).column, message: Str.inspect(error.problem) })
+}
+
+block_bytes : U64
+block_bytes = 128
+
+position_from : List(U8), U64, { line : U64, column : U64 }, U64 -> { line : U64, column : U64 }
+position_from = |bytes, start, point, end| {
+	var $index = start
+	var $line = point.line
+	var $column = point.column
+	while $index < end {
+		byte = bytes.get($index) ?? 0
+		if byte == '\r' or byte == '\n' {
+			# A checkpoint can fall between the two bytes of CRLF.
+			if byte != '\n' or $index == 0 or bytes.get($index - 1) != Ok('\r') {
+				$line = $line + 1
+			}
+			$column = 1
+		} else {
+			$column = $column + 1
+		}
+		$index = $index + 1
+	}
+	{ line: $line, column: $column }
+}
+
+expect {
+	text = Str.repeat("${Str.repeat("a", block_bytes - 1)}\r\né\n🦀\r", 3)
+	offsets = List.from_iter((0.U64).to(text.count_utf8_bytes())).map(|i| text.count_utf8_bytes() - i)
+	problems = offsets.map(|offset| Diagnostic.{ problem: UnknownElement("x"), location: ByteOffset(offset), path: [] })
+	located = MarkupCore.locate_diagnostics(text.to_utf8(), problems, WithOffset)
+	columns = MarkupCore.locate_diagnostics(text.to_utf8(), problems, LineColumnOnly)
+	offsets.all(
+		|offset| {
+			index = text.count_utf8_bytes() - offset
+			at = Parser.Quotation.position(text, offset)
+			located.get(index).map_ok(|d| d.location) == Ok(Text({ offset, line: at.line, column: at.column })) and columns.get(index).map_ok(|d| d.location) == Ok(LineColumn(at))
+		},
+	)
 }
 
 expect {
@@ -1027,6 +1147,11 @@ parse_xml_direct = |text, input, prefix, maximum_depth, maximum_elements, fragme
 			if $kind == Text and previous.kind == Text and previous.span.end == span.start {
 				$tokens = $tokens.set($tokens.len() - 1, { kind: Text, span: { start: previous.span.start, end: span.end } }) ?? []
 			} else {
+				if $tokens.len() == 128 {
+					reserved = MarkupCore.reserve_tree($nodes, $tokens, bytes, start, props.max_nodes)
+					$nodes = reserved.nodes
+					$tokens = reserved.tokens
+				}
 				$tokens = $tokens.append({ kind: $kind, span })
 			}
 			match $new_node {
@@ -1055,7 +1180,7 @@ parse_xml_direct = |text, input, prefix, maximum_depth, maximum_elements, fragme
 	if !$open.is_empty() {
 		return Err(Fallback)
 	}
-	Ok({ source: MarkupCore.Source.from_tokens(text.to_utf8(), $tokens), tree: { nodes: $nodes, roots: $roots }, diagnostics: [] })
+	Ok(MarkupCore.direct_result(text.to_utf8(), $tokens, $nodes, $roots))
 }
 
 expect {
@@ -1066,5 +1191,18 @@ expect {
 expect {
 	["<n></bad>", "<n a='bad>", "<n>&#0;</n>", "text<n/>tail"].all(
 		|input| MarkupCore.parse_xml_fragment(input, "urn:context", {}) == MarkupCore.parse_xml_fragment(input, "urn:context", { max_work_per_byte: 15 }),
+	)
+}
+
+# Compare with the event reader across the reservation boundary, including
+# misleading brackets in attribute values and exact node-limit failures.
+expect {
+	[41.U64, 43, 97].all(
+		|n| {
+			input = "<r>${Str.repeat("<n a='>'>x</n>", n)}</r>"
+			[2 * n, 2 * n + 1].all(
+				|limit| MarkupCore.parse_xml(input, { max_nodes: limit }) == MarkupCore.parse_xml(input, { max_nodes: limit, max_work_per_byte: 15 }),
+			)
+		},
 	)
 }

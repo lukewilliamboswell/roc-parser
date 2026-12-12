@@ -10,29 +10,18 @@ endif::[]
 :idprefix: _
 :idseparator: _
 
-This how-to is for contributors who want to add a ready-made parser for a new
-text format, alongside `CSV`, `Xml`, `Yaml`, `JsonValue`, `Markdown` and
-`HTTP`. It assumes <<contributing>> and <<property-testing>>, and that you have
-opened an issue to agree that the format belongs in the package. When you
-finish, the new module has the same evidence behind it as the existing ones:
-tests, a review against a mature implementation, property tests in CI,
-benchmarks, and a chapter in this manual.
-
-The steps use a hypothetical format called `Toml` as the example. Follow them
-in order: each step relies on the one before.
+Agree on the format's scope in an issue and follow the setup in
+xref:contributing.adoc#contributing[the contributor guide]. The steps below use a hypothetical `Toml` module.
 
 == 1. Decide what you support
 
-Write down, before any code, which specification and version the module
-follows, and which parts of it the module supports. Every existing module
-supports a documented subset and rejects the rest with an error, rather than
-misreading it. For example `Xml` rejects a DOCTYPE, and `Yaml` rejects
-multi-line flow collections. A rejected input is a clear limit; a misread one
-is a bug that nobody notices.
+Name the specification and version. Document any limits on accepted
+input and the diagnostic to expect outside those limits. For example,
+`Xml` rejects a DOCTYPE and `Yaml` rejects multi-line flow collections.
 
-Pick the oracle now too: a widely used implementation that you can pin to an
-exact version and call from Python, such as `tomllib` for TOML. The oracles of
-the existing formats are listed in <<property-testing>>.
+Pick an independent implementation to compare against, such as Python's
+`tomllib` for TOML. Pin the reference version. See xref:conformance.adoc#conformance[Conformance] for
+other formats and their oracles.
 
 == 2. Create the module
 
@@ -56,20 +45,19 @@ the existing formats are listed in <<property-testing>>.
    composition. Render diagnostics at application boundaries;
 ** `Toml.parser : Toml.Props -> Parser(Parser.Utf8.Bytes, Toml, Toml.Problem)` for callers who compose
    parsers, failing with `ParseError({ problem, location, path })`;
-** `Try(a, [Missing])` for every optional value, and methods in the
-   `.{ }` block, called in method-call style in examples;
-** fallible parsing and validation functions return errors on every input;
-   explicit constant assertions such as `Parser.Quotation.require` are documented separately.
+** receiver methods in the type's `.{ }` block. Give missing values
+   descriptive tags and use `Try(a, [Missing])` when the decoding protocol
+   calls for it.
+** Return a typed failure on invalid input. Document constant assertions
+   such as `Parser.Quotation.require` separately.
 . If records are a natural target, also implement a format for
   type-directed decoding behind `CSV.decode_str` and `Yaml.decode_str`, and expose
   `Toml.decode_str` with a `Parseable` where-clause alias. The parsers chapter of
   the Roc language reference lists the methods a format provides.
 
-Prefer a scanner over the input bytes for document-level parsing, with an
-explicit stack for nesting. The combinator style is convenient for small
-grammars, but every rewritten module (CSV, XML, HTTP, Markdown) moved to
-scanners to stay linear in the input size and to avoid deep recursion, and
-`JsonValue` was written as one from the start.
+For a document parser, scan runs of bytes and keep nesting on an
+explicit stack. Track original positions as you go so reporting a failure
+doesn't require repeated scans of the same prefix.
 
 Use one nominal `Props` record with defaulted fields for resource bounds,
 variants and validation policy. `parse_str(source, {})` should select the
@@ -81,13 +69,13 @@ Runtime `validate` returns the same native typed diagnostics as parsing.
 Implement `from_quote` on the nominal document type by calling validation and
 rendering `BadQuotedBytes(Str)` only at the compiler boundary. Keep source
 names and format options in defaulted validation props. Add `validate_as` when
-type-directed decoding is supported. See <<compile-time-parsing>>.
+type-directed decoding is supported. See xref:compile-time-parsing.adoc#compile-time-parsing[Parse and validate during compilation].
 
 For chunked formats, construct the shared descriptor with `Parser.decoder` or
 `Parser.encoder`, and expose the constructor through the format. Reuse common
 `errors: { policy, max_errors }` and `chunk_bytes` props. Preserve native format
 failures and source I/O causes instead of adding adapter wrappers. See
-<<streaming>> for the decoder protocol and completion contract.
+xref:streaming.adoc#streaming[streaming] for the decoder protocol and completion contract.
 
 == 3. Write the tests
 
@@ -99,7 +87,7 @@ limit at and past its boundary without checking in expanded scaling inputs.
 
 Add compiler fixtures for valid and invalid quotations and imported text,
 including default checks and overrides, to `scripts/literals/cases.json`, and
-add `import parser.Toml` to the app header that `app_source` in
+add `import parser.Toml` to the app header that `source` in
 `scripts/check_literals.roc` writes. The script checks rejection by both
 `roc check` and `roc build`, and verifies the intended error message rather
 than accepting any compiler failure.
@@ -108,8 +96,8 @@ Run the package tests:
 
 [source,bash]
 ----
-$ROC test package/Toml.roc
-$ROC test package/main.roc
+roc test --opt=dev package/Toml.roc
+roc test --opt=dev package/main.roc
 ----
 
 == 4. Add a probe and a review script
@@ -125,7 +113,7 @@ contracts that generated checks would obscure. Generate broader cases from
 parameters. Recreate external conformance suites from pinned URLs and SHA-256
 hashes in ignored scratch storage.
 `known-failures.json`:: The baseline. It starts empty; every entry added later
-needs a reason (see <<property-testing>>).
+needs a reason (see xref:property-testing.adoc#property-testing[property testing]).
 
 Then add `scripts/review_toml.py`. It builds the probe with `$ROC` (falling
 back to `roc` on `PATH`), runs every case through the probe and the oracle,
@@ -147,16 +135,18 @@ oracle.
 
 == 5. Add property-test targets
 
-Add at least two targets under `fuzz/`, as described in <<property-testing>>:
+Add two independently selectable roc-star properties to an existing
+suite in `fuzz/`. Give each its own name, generator, examples and checks.
 
-`toml-raw.roc`:: Raw bytes. Check that the parser never crashes, that errors
-point inside the input, and the metamorphic relations that hold for the format,
-such as line-ending equivalence. Bound pathological shapes with the runner's
-`--timeout`.
-`toml-roundtrip.roc`:: A structured generator. Build a value and a way of
-writing it from the bytes, build the expected result from the specification
-without calling the parser, and require the parser to return exactly that
-value.
+`TomlRawProperty.roc`:: Feed `toml-raw` arbitrary bytes. Check error
+coordinates and relations such as line-ending equivalence where the
+grammar permits it. Set a per-input timeout.
+`TomlRoundtripProperty.roc`:: Generate a document and its expected value
+independently for `toml-roundtrip`. Check that the parser returns the
+expected value. Include repeated keys, nested tables and boundary cases.
+
+Import both modules in the chosen suite, such as `TextProperties.roc`,
+and add each `.target` to `Star.suite`. See xref:property-testing.adoc#property-testing[property testing].
 
 Check the generator against the oracle on a corpus before you trust it: add a
 `corpus` mode to the review script, like `review_xml.py corpus`.
@@ -167,7 +157,7 @@ of a time budget on libFuzzer runs of your targets and the rest on a seeded
 differential loop that generates and mutates documents, runs each through the
 probe and the oracle, and writes a report and a reproducer for every kind of
 disagreement under `.roc-parser-tmp/`. Give it `--smoke` for a short,
-iteration-bounded run in CI, `--seconds` and `--seed` for local runs, and a
+iteration-bounded local run, `--seconds` and `--seed` for local runs, and a
 `replay` command for a saved reproducer.
 
 == 6. Register the targets
@@ -179,34 +169,28 @@ iteration-bounded run in CI, `--seconds` and `--seed` for local runs, and a
   `fuzz/dictionaries/toml.dict` for the raw target. Add an import and
   a `seed_sources` entry in `scripts/src/FuzzPlan.roc` for the new seed JSON.
   Seed JSON and encoding bounds are validated at compile time.
-. Add each target to the `target` matrix of the `fuzz` job in
-  `.github/workflows/fuzz.yml`, in the same order as the scheduled entries in `FuzzPlan.entries`. Register the review in
-  `reviews` in `scripts/src/HarnessPlan.roc`, with its command and
-  `requirements` file, and the campaign's `--smoke` run as a second, scheduled
-  entry, as `json` and `json-robustness` do.
+. Set the family to the suite name without `Properties`. Add scheduled
+  names to the matrix in `.github/workflows/fuzz.yml` in registry order.
+. Register the review and its `--smoke` campaign in `HarnessPlan.reviews`.
+  Add dependency pins to `HarnessPlan.requirements`. Use the JSON entries
+  in `scripts/src/HarnessPlan.roc` as a model.
 
-`scripts/test_automation.roc` fails if a `fuzz/*.roc` file is not
-registered, or if the workflow matrix lists the targets differently, or in a
-different order, from the registry. Every pull request runs CI-enabled native targets
-through `blueprint run check`. Check the registries and run the new targets:
+Check the registration and smoke-test both properties.
 
 [source,bash]
 ----
-python3 -m unittest discover -s scripts/tests -p "test_*.py"
-scripts/fuzz.roc smoke toml-raw toml-roundtrip
+blueprint run automation-tests
+blueprint run fuzz -- smoke toml-raw toml-roundtrip
 ----
 
 == 7. Add a benchmark
 
-Follow "Add a benchmark" in <<benchmarks>>: add `bench/roc/toml.roc`, which
-calls the public entry point through `Bench.run!`, a branch in
-`bench/roc/alloc.roc`, a deterministic generator and `pathological` entries in
-`scripts/bench.py`, small deterministic scaling inputs, and vetted independent comparators pinned exactly.
-Register each language explicitly; leave a comparator list empty when no
-qualified implementation covers the workload, and document that gap.
-`scripts/tests/test_bench.py` requires a Roc driver and at least one comparator
-for each format. Check that the pathological documents scale linearly; the allocation
-counts from `--allocations` are a steadier signal than the timings:
+Add a Roc driver, a deterministic generator and an independent comparator
+as described in xref:benchmarks.adoc#benchmarks[Benchmarks]. Pin the comparator and register the format
+in `scripts/bench.py`. Include inputs that increase one dimension at a time,
+such as the number of keys. Add a sized workload to
+`bench/workloads/formats.roc` and check how runtime and allocation traffic
+grow. Keep generated inputs and timing reports under `.roc-parser-tmp/`.
 
 [source,bash]
 ----
@@ -253,7 +237,7 @@ blueprint run docs
 * [ ] Raw and structured fuzz targets, registered in `scripts/src/FuzzPlan.roc` and in
   `fuzz.yml` in the same order
 * [ ] A robustness `campaign` in the review script, with its `--smoke` run
-  registered in `src/HarnessPlan.roc` and the `conformance` matrix
-* [ ] A benchmark driver, generator, samples and comparators
+  registered in `scripts/src/HarnessPlan.roc`
+* [ ] A benchmark driver, generator, scaling workload and comparator
 * [ ] Chapter with tested examples, the format added to every list of
   formats, and a release notes entry

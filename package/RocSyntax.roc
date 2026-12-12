@@ -67,8 +67,11 @@ RocSyntax := { source : List(U8), tokens : List(RocSyntax.Token), nodes : List(R
 	## Recovery, unsupported syntax, resource limits, and unread input fail.
 	## Disable only the placeholder lint with `lints: { placeholders: False }`.
 	ValidationProblem : [Syntax({ code : DiagnosticCode, span : { start : U64, end : U64 } }), PlaceholderExpression, Incomplete(Status), UnconsumedInput]
+
+	## The validation failure and its source context.
 	Error : FailureDiagnostic(ValidationProblem)
 
+	## Require a complete file with no recovery or unread bytes. Placeholder checks default to enabled.
 	validate : ValidateProps -> Try(Parsed, [InvalidRocSyntax(Error)])
 	validate = |props| {
 		parsed = parse_str(props.source, {})
@@ -122,6 +125,8 @@ RocSyntax := { source : List(U8), tokens : List(RocSyntax.Token), nodes : List(R
 
 	## Select a complete file or a smaller grammar using the same parse operations.
 	Mode : [File, Expression, Statement, Header]
+
+	## Select the input grammar. The default parses a whole file.
 	Props := { mode : Mode ?? File }
 
 	## Parse text without discarding malformed or unsupported source.

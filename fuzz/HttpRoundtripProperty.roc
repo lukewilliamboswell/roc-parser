@@ -1,4 +1,4 @@
-import fuzz.Fuzz
+import star.Fuzz
 import parser.HTTP
 import parser.Parser
 import HttpGen

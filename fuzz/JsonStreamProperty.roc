@@ -1,4 +1,4 @@
-import fuzz.Fuzz
+import star.Fuzz
 import parser.JsonValue
 import parser.Parser
 chunks : List(U8), U64 -> Iter(List(U8))

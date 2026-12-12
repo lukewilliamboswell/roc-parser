@@ -1,4 +1,6 @@
+import InputCapacity
 import DiagnosticOwnership
+import LinearOrder
 import Streaming
 import JsonConfig
 import Diagnostic
@@ -176,6 +178,8 @@ JsonValue := [
 
 	## Framing and recovery configuration for JSON record sources.
 	RecordProps : JsonStream.Props
+
+	## Configure output framing, key order, record size and chunk size. Framing defaults to NDJSON.
 	RecordWriteProps : JsonStream.WriteProps
 
 	## Read NDJSON records or top-level array items through the shared decoder.
@@ -469,7 +473,7 @@ Member : JsonWorkspace.Member(JsonValue)
 # `$members` list (with their key offsets in `$key_ats`); each frame remembers
 # where its children start. Both lists are plain variables that nothing else
 # refers to, so appending updates them in place; a container's children are
-# copied out once, when it closes.
+# copied out once at close, except a top-level array can own the list.
 scan : Str, List(U8), JsonValue.Props -> Try({ value : JsonValue, pos : U64 }, [JsonFail(Failure)])
 scan = |src, bytes, options| scan_reusing(src, bytes, options, JsonWorkspace.empty()).map_ok(|parsed| { value: parsed.value, pos: parsed.pos })
 
@@ -512,6 +516,9 @@ scan_reusing = |src, bytes, options, workspace| {
 				}
 
 				InArray => {
+					if $open.len() == 1 {
+						$items = InputCapacity.grow($items, $pos, bytes.len(), max_items)
+					}
 					$items = $items.append($value)
 					# Transfer the completed subtree without retaining a second local
 					# reference while the scanner starts the next value.
@@ -536,8 +543,13 @@ scan_reusing = |src, bytes, options, workspace| {
 						return fail(after, ExpectedArrayDelimiter)
 					}
 					if $have {
-						$value = Array(copy_from($items, $first))
-						$items = truncate($items, $first)
+						if $open.len() == 1 {
+							$value = Array(InputCapacity.finish($items))
+							$items = []
+						} else {
+							$value = Array(copy_from($items, $first))
+							$items = truncate($items, $first)
+						}
 						$pos = $close + 1
 						# Pop the frame after the match on it: popping inside the
 						# match left the stack shared, so the next push copied it.
@@ -556,6 +568,10 @@ scan_reusing = |src, bytes, options, workspace| {
 				}
 
 				InObject => {
+					if $open.len() == 1 {
+						$members = InputCapacity.grow($members, $pos, bytes.len(), max_items)
+						$key_ats = InputCapacity.grow($key_ats, $pos, bytes.len(), max_items)
+					}
 					$members = $members.append({ key: $key, value: $value })
 					$value = Null
 					$key_ats = $key_ats.append($key_at)
@@ -1521,7 +1537,7 @@ write_value = |buf, value, sort_keys, indent, depth| {
 				return Ok(buf.append('{').append('}'))
 			}
 			check_unique_keys(members)?
-			ordered = if (sort_keys) members.sort_with(compare_keys) else members
+			ordered = if (sort_keys) LinearOrder.by_bytes(members, |member| member.key.to_utf8()) else members
 			var $out = buf.append('{')
 			var $later = False
 			for member in ordered {
@@ -1631,32 +1647,6 @@ check_unique_keys = |members| {
 		}
 	}
 	Ok({})
-}
-
-## Order members by the UTF-8 bytes of their keys, which is code point order.
-compare_keys : Member, Member -> [Before, Same, After]
-compare_keys = |left, right| {
-	a = left.key.to_utf8()
-	b = right.key.to_utf8()
-	var $index = 0
-	while $index < a.len() and $index < b.len() {
-		x = a.get($index) ?? 0
-		y = b.get($index) ?? 0
-		if x < y {
-			return Before
-		}
-		if x > y {
-			return After
-		}
-		$index = $index + 1
-	}
-	if a.len() < b.len() {
-		Before
-	} else if a.len() > b.len() {
-		After
-	} else {
-		Same
-	}
 }
 
 # ------------------------------------------------------------------ tests
@@ -1771,6 +1761,22 @@ expect {
 	items = Str.join_with(List.repeat("null", 4097), ",")
 	JsonValue.parse_str(nested(130, "null"), {}).is_err()
 		and JsonValue.parse_str("[${items}]", { max_items: 4096 }).is_err()
+}
+
+# A large nested array can share the scan buffer without leaving its
+# capacity or elements in a small outer array.
+expect {
+	[31, 32, 127, 513].all(
+		|size| {
+			inner = Str.join_with(List.repeat("0", size), ",")
+			match JsonValue.parse_str("[true,[${inner}],false]", { max_items: size }) {
+				Ok(Array(items)) =>
+					items == [Bool(True), Array(List.repeat(Number("0"), size)), Bool(False)]
+						and items.capacity() < size
+				_ => False
+			}
+		},
+	)
 }
 
 # Sorted output orders the members of every object.

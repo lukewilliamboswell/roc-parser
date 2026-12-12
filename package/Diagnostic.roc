@@ -9,12 +9,15 @@ Diagnostic(problem) := {
 
 	## Compare and hash diagnostics structurally when their problems support it.
 	is_eq : _
+
+	## Hash the problem, location and path when the problem supports hashing.
 	to_hash : _
 
 	## Offsets count original bytes, except InputOffset which counts input elements.
 	## Lines, columns, records and fields are one-based; indexes are zero-based.
 	Location : [InputOffset(U64), ByteOffset(U64), Text({ offset : U64, line : U64, column : U64 }), LineColumn({ line : U64, column : U64 }), Unavailable(UnavailableReason)]
 
+	## Distinguish discarded positions, generated values and inapplicable coordinates.
 	UnavailableReason : [NotRetained, GeneratedValue, NotApplicable]
 
 	## Logical context retained independently of physical source coordinates.
@@ -26,6 +29,7 @@ Diagnostic(problem) := {
 	## A bounded copy of offending source bytes and its original size.
 	Excerpt : SourceExcerpt
 
+	## Copy up to 40 bytes for a diagnostic and keep the original length.
 	excerpt : List(U8) -> Excerpt
 	excerpt = SourceExcerpt.from_bytes
 

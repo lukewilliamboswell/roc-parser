@@ -1,4 +1,4 @@
-import fuzz.Fuzz
+import star.Fuzz
 import parser.Html
 import parser.Markup
 import MarkupCheck

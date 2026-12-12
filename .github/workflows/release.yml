@@ -16,20 +16,28 @@ on:
 permissions: {}
 
 jobs:
+  nightly:
+    uses: ./.github/workflows/compiler.yml
+    permissions:
+      contents: read
+    with:
+      nightly-tag: ${{ inputs.nightly-tag || '' }}
+
   validate:
+    needs: nightly
     name: Validate
     if: github.event_name == 'workflow_dispatch'
     uses: ./.github/workflows/ci.yml
     permissions:
       contents: read
     with:
-      nightly-tag: ${{ inputs.nightly-tag || '' }}
+      nightly-tag: ${{ needs.nightly.outputs.tag }}
 
   release:
     name: Release
-    needs: validate
-    if: ${{ always() && !cancelled() && (github.event_name == 'pull_request' || needs.validate.result == 'success') }}
-    uses: lukewilliamboswell/roc-automation/.github/workflows/release-package.yml@2b0ffc9c556f465759ca81055bb819c7e15624eb
+    needs: [nightly, validate]
+    if: ${{ always() && !cancelled() && needs.nightly.result == 'success' && (github.event_name == 'pull_request' || needs.validate.result == 'success') }}
+    uses: lukewilliamboswell/roc-automation/.github/workflows/release-package.yml@c554614bc0fe370558c10845ba94e9ef355fe11e
     permissions:
       contents: write
       id-token: write
@@ -37,13 +45,26 @@ jobs:
       artifact-metadata: write
     with:
       version: ${{ inputs.version || '' }}
-      nightly-tag: ${{ needs.validate.outputs.nightly || '' }}
+      nightly-tag: ${{ needs.nightly.outputs.tag }}
       # CI checks pull requests; dispatched releases require the same validation above.
       check-task: ''
       sbom-author: 'Organization: roc-parser contributors'
       sbom-task: sbom-composition
       manual: true
       build-timeout-minutes: 75
+
+  candidate:
+    # Keep the required check independent of the shared workflow's matrix labels.
+    name: Release / Test the release candidate
+    needs: release
+    if: always() && github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - env:
+          RESULT: ${{ needs.release.result }}
+        run: test "$RESULT" = success
 
   docs:
     name: Build the documentation site
@@ -57,8 +78,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: lukewilliamboswell/roc-automation/actions/setup-blueprint@2b0ffc9c556f465759ca81055bb819c7e15624eb
-      - uses: lukewilliamboswell/roc-automation/actions/setup-roc-nightly@2b0ffc9c556f465759ca81055bb819c7e15624eb
+      - uses: lukewilliamboswell/roc-automation/actions/setup-blueprint@c554614bc0fe370558c10845ba94e9ef355fe11e
+        with:
+          cache: 'true'
+          cache-workload: docs
+      - uses: lukewilliamboswell/roc-automation/actions/setup-roc-nightly@c554614bc0fe370558c10845ba94e9ef355fe11e
         with:
           nightly-tag: ${{ needs.release.outputs.nightly }}
       - env:

@@ -1,5 +1,6 @@
-app [target] { fuzz: platform "https://github.com/lukewilliamboswell/roc-fuzz/releases/download/0.6.2/3kyiehxxzwAsjM23uCQGJ3Hx7dAAdzSGtK3k9Jq7Egtu.tar.zst" }
-import fuzz.Fuzz
+app [target] { star: platform "https://github.com/lukewilliamboswell/roc-star/releases/download/0.10.0/HvZo5etN2kJru2755g1baLos2sRtLGWk4YAsX8k6Lokp.tar.zst" }
+import star.Fuzz
+import star.Star
 
 ## Mode 0 reassigns a function-level `var` from a destructured call result inside
 ## the branch that produces the function's value. Mode 1 is identical except the
@@ -8,7 +9,7 @@ import fuzz.Fuzz
 test! : List(U8) => Fuzz.Outcome
 test! = |bytes| {
 	mode = bytes.get(0) ?? 0
-	measured = Fuzz.measure!("parse", || run(mode, 4096))
+	measured = Star.measure!("parse", || run(mode, 4096))
 	crash "VARJOIN mode=${mode.to_str()} allocations=${measured.stats.allocs.to_str()} len=${measured.value.len().to_str()} sum=${measured.value.fold(0, |a, x| a + x).to_str()}"
 }
 

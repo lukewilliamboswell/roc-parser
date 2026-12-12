@@ -50,6 +50,7 @@ config = entry.sep_by(Parser.Utf8.codeunit('\n'))
 # end::config[]
 
 # tag::expects[]
+## Preserve the order and types of both settings.
 expect
 	(config).parse_str("port=8080\ndebug=true")
 		== Ok([{ key: "port", value: Number(8080) }, { key: "debug", value: Flag(Bool.True) }])

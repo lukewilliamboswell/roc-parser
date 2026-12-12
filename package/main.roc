@@ -1,20 +1,19 @@
-## roc-parser builds parsers from small, composable pieces and ships ready-made
-## parsers for common text formats.
+## Parse records and documents in pure Roc. For custom grammars, [Parser]
+## combines UTF-8 primitives and other parsers into reusable values.
 ##
-## [Parser] provides generic combinators, UTF-8 primitives and quotation helpers.
-## Configured decoders and encoders expose receiver methods for builtin Iter
-## and Stream; the owning format supplies their constructors.
-## [CSV], [QIF] and [OFX] read banking and tabular records. [JsonValue] reads
-## complete JSON values and framed NDJSON or array records. [Xml] and its
-## Namespaced API preserve distinct raw-name and expanded-name XML models.
-## [HTTP] handles request and response messages and chunked pipelines.
-## [Yaml], [Markdown], [AsciiDoc] and [RocSyntax] handle configuration, documents
-## and lossless Roc source. [Html], [Svg] and [MathML] provide checked markup.
-## [Markup] owns shared names, trees, authoring contexts and template plans;
-## Html.RepairContext checks HTML parser repairs independently of authoring rules.
+## - Decode typed rows with [CSV] or configuration records with [Yaml].
+## - Read and write financial records with [QIF] and [OFX].
+## - Keep JSON member order and number spelling with [JsonValue].
+## - Choose raw names or namespace resolution with [Xml].
+## - Parse requests, responses and message pipelines with [HTTP].
+## - Inspect document blocks with [Markdown] and [AsciiDoc].
+## - Tokenize Roc source or walk its syntax tree with [RocSyntax].
+## - Check documents, fragments and templates with [Html], [Svg] and [MathML].
+##   [Markup] shares names, trees, placement rules and binding plans.
 ##
-## The manual explains when to use each module, with tested examples:
-## https://lukewilliamboswell.github.io/roc-parser/
+## For chunked input, construct a decoder for the format and call
+## `decoder.read_iter(chunks)` or `decoder.read_stream(source)`.
+## See the examples at https://lukewilliamboswell.github.io/roc-parser/
 package
 	[
 		AsciiDoc,

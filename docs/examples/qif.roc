@@ -7,7 +7,7 @@ import parser.QIF
 import parser.Parser
 source = "!Type:Bank\nD27/08/2024\nT-12.3400\nPCafé\n^\n"
 
-main! = |_| {
+main! = |_args| {
 	# Each byte is a separate chunk, including the UTF-8 characters in Café.
 	chunks = source.to_utf8().map(|byte| [byte])
 	for result in (QIF.transaction_decoder({})).read_iter(chunks.iter()) {
@@ -21,4 +21,5 @@ main! = |_| {
 	Ok({})
 }
 
+## Read the complete QIF document as a single chunk.
 expect (QIF.decoder({})).collect([source.to_utf8()].iter()).is_ok()

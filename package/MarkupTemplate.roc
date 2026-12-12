@@ -1,4 +1,5 @@
 import Diagnostic
+import LinearOrder
 import MarkupCore
 
 ## Parsed literal plans with explicit, indexed holes. Static segments are kept
@@ -150,14 +151,12 @@ MarkupTemplate :: [].{
 			return Err(projection_error(Unsupported(TemplateSourceChanged)))
 		}
 		reachable = reachable_nodes(projected.tree)?
-		var $by_node = Dict.empty()
 		var $slots = []
 		for slot in plan.slots {
 			index = slot_node_index(slot)
 			if slot.index >= plan.segments.len() - 1 or index >= plan.parsed.tree.nodes.len() {
 				return Err(projection_error(Unsupported(InvalidTemplateSlot)))
 			}
-			$by_node = $by_node.insert(index, ($by_node.get(index) ?? []).append(slot))
 			if reachable.contains(index) {
 				if $slots.len() >= props.max_slots {
 					return Err(projection_error(LimitExceeded({ resource: TemplateSlots, max: props.max_slots, observed: AtLeast(props.max_slots + 1) })))
@@ -165,6 +164,7 @@ MarkupTemplate :: [].{
 				$slots = $slots.append(slot)
 			}
 		}
+		var $by_node = Dict.from_list(group_runs(LinearOrder.by_key(plan.slots, slot_node_index), slot_node_index))
 		var $seen = Set.empty()
 		for edge in clones {
 			if edge.original >= edge.clone or edge.clone < plan.parsed.tree.nodes.len() or edge.clone >= projected.tree.nodes.len() or $seen.contains(edge.clone) {
@@ -192,7 +192,7 @@ MarkupTemplate :: [].{
 				Err(_) => {}
 			}
 		}
-		Ok({ ..plan, parsed: projected, slots: $slots.sort_with(|a, b| if (a.index == b.index) order(slot_node_index(a), slot_node_index(b)) else order(a.index, b.index)) })
+		Ok({ ..plan, parsed: projected, slots: LinearOrder.by_key(LinearOrder.by_key($slots, slot_node_index), |slot| slot.index) })
 	}
 
 	## Format a structural hole error for Roc's interpolation conversion hook.
@@ -212,6 +212,8 @@ classify_holes = |source, holes, syntax| {
 	var $reference_cursor = 0
 	var $reference_open = False
 	var $last_attribute = Err(Missing)
+	var $scanned_tag = Err(Missing)
+	var $attribute_offsets = Set.empty()
 	for hole in holes {
 		while $token_index < source.tokens.len() {
 			token = source.tokens.get($token_index) ?? { kind: Text, span: { start: 0, end: 0 } }
@@ -261,7 +263,11 @@ classify_holes = |source, holes, syntax| {
 						$positions = $positions.append({ hole, kind: CData })
 					}
 					Tag => {
-						if !whole_attribute(source, token.span, hole.offset, syntax) {
+						if $scanned_tag != Ok($token_index) {
+							$attribute_offsets = whole_attributes(source, token.span, syntax)
+							$scanned_tag = Ok($token_index)
+						}
+						if !$attribute_offsets.contains(hole.offset) {
 							return Err(template_error(source, hole.offset, hole.index, InvalidHolePosition))
 						}
 						if $last_attribute == Ok(hole.offset) {
@@ -282,14 +288,17 @@ classify_holes = |source, holes, syntax| {
 	Ok($positions)
 }
 
-whole_attribute : MarkupCore.Source, MarkupCore.Span, U64, MarkupCore.Syntax -> Bool
-whole_attribute = |source, span, hole, syntax| {
+# A single opening tag can contain many attribute holes. Scan it once.
+whole_attributes : MarkupCore.Source, MarkupCore.Span, MarkupCore.Syntax -> Set(U64)
+whole_attributes = |source, span, syntax| {
+	var $offsets = Set.empty()
 	bytes = source.bytes
 	var $pos = span.start + 1
 	while $pos < span.end and !space(bytes.get($pos) ?? 0) and !['/', '>'].contains(bytes.get($pos) ?? 0) {
 		$pos = $pos + 1
 	}
 	name = tag_name(source.slice(span))
+	annotation = name == "annotation-xml" or name.ends_with(":annotation-xml")
 	while $pos < span.end {
 		while $pos < span.end and space(bytes.get($pos) ?? 0) {
 			$pos = $pos + 1
@@ -322,8 +331,8 @@ whole_attribute = |source, span, hole, syntax| {
 				while $pos < span.end and bytes.get($pos) != Ok(quote) {
 					$pos = $pos + 1
 				}
-				if content_start == hole and $pos == hole {
-					return attr != "xmlns" and !attr.starts_with("xmlns:") and !(attr == "encoding" and (name == "annotation-xml" or name.ends_with(":annotation-xml")))
+				if content_start == $pos and attr != "xmlns" and !attr.starts_with("xmlns:") and !(attr == "encoding" and annotation) {
+					$offsets = $offsets.insert(content_start)
 				}
 				$pos = $pos + 1
 			} else {
@@ -333,30 +342,29 @@ whole_attribute = |source, span, hole, syntax| {
 			}
 		}
 	}
-	False
+	$offsets
 }
 
 build_plan : List(Str), MarkupCore.Parsed, List(Position), List(MarkupTemplate.Placement), MarkupCore.Props, (Str -> Try(Str, [InvalidMarkup(MarkupCore.Error)])) -> Try(MarkupTemplate.Plan, [InvalidMarkup(MarkupCore.Error)])
 build_plan = |segments, parsed, positions, parents, props, decode| {
-	# Sorting intervals and locating slots is bounded by an explicit structural
-	# progress estimate, in addition to the engine's source-scanning budget.
-	var $levels = 0
-	var $size = parsed.tree.nodes.len() + positions.len() + 1
-	while $size > 1 {
-		$levels = $levels + 1
-		$size = $size // 2
+	# Charge four structural passes (collect, order, place, rebuild), plus
+	# one for the secondary element key. Each key has fixed width.
+	structural_work = (parsed.tree.nodes.len() + positions.len() + 1) * 5
+	budget = MarkupCore.work_budget(props, parsed.source.bytes.len())
+	if structural_work > budget {
+		return Err(projection_error(LimitExceeded({ resource: TemplateWork, max: budget, observed: AtLeast(budget + 1) })))
 	}
-	structural_work = (parsed.tree.nodes.len() + positions.len() + 1) * (4 + $levels * 3)
-	if structural_work > MarkupCore.work_budget(props, parsed.source.bytes.len()) {
-		return Err(InvalidMarkup(Diagnostic.{ problem: LimitExceeded({ resource: TemplateWork, max: MarkupCore.work_budget(props, parsed.source.bytes.len()), observed: AtLeast(MarkupCore.work_budget(props, parsed.source.bytes.len()) + 1) }), location: LineColumn({ line: 1, column: 1 }), path: [] }))
-	}
+	# Each attribute must also be collected and ordered.
+	attribute_budget = (budget - structural_work) // 2
 	var $nodes = parsed.tree.nodes
 	var $slots = []
-	var $text_groups = Dict.empty()
+	var $text_groups = []
 	var $insertions = []
 	var $texts = []
 	var $attributes = []
 	var $elements = []
+	var $elements_ordered = True
+	var $previous = { start: 0, end: U64.highest }
 	var $text_namespaces = Dict.empty()
 	var $index = 0
 	# Source intervals are sorted once. Holes already arrive in authored order,
@@ -368,6 +376,10 @@ build_plan = |segments, parsed, positions, parents, props, decode| {
 					$texts = $texts.append({ span, node: $index })
 				}
 				Element(_) => {
+					if span.start < $previous.start or (span.start == $previous.start and span.end > $previous.end) {
+						$elements_ordered = False
+					}
+					$previous = span
 					$elements = $elements.append({ span, node: $index })
 				}
 				_ => {}
@@ -387,6 +399,9 @@ build_plan = |segments, parsed, positions, parents, props, decode| {
 			}
 			_ => {}
 		}
+		if node.attributes.len() > attribute_budget - $attributes.len() {
+			return Err(projection_error(LimitExceeded({ resource: TemplateWork, max: budget, observed: AtLeast(budget + 1) })))
+		}
 		var $attr_index = 0
 		for attribute in node.attributes {
 			$attributes = $attributes.append({ span: attribute.span, node: $index, attribute: $attr_index })
@@ -394,9 +409,15 @@ build_plan = |segments, parsed, positions, parents, props, decode| {
 		}
 		$index = $index + 1
 	}
-	text_intervals = $texts.sort_with(|a, b| order(a.span.start, b.span.start))
-	attribute_intervals = $attributes.sort_with(|a, b| order(a.span.start, b.span.start))
-	element_intervals = $elements.sort_with(|a, b| if (a.span.start == b.span.start) order(b.span.end, a.span.end) else order(a.span.start, b.span.start))
+	text_intervals = LinearOrder.by_key($texts, |entry| entry.span.start)
+	attribute_intervals = LinearOrder.by_key($attributes, |entry| entry.span.start)
+	# For equal starts, visit the outer interval first. The usual authored
+	# order already has this property, so it needs neither radix sort.
+	element_intervals = if $elements_ordered {
+		$elements
+	} else {
+		LinearOrder.by_key(LinearOrder.by_key($elements, |entry| U64.highest - entry.span.end), |entry| entry.span.start)
+	}
 	var $text_cursor = 0
 	var $attribute_cursor = 0
 	var $element_cursor = 0
@@ -428,7 +449,7 @@ build_plan = |segments, parsed, positions, parents, props, decode| {
 			}
 			match text_intervals.get($text_cursor) {
 				Ok(entry) if entry.span.start <= hole.offset and entry.span.end >= hole.offset => {
-					$text_groups = $text_groups.insert(entry.node, ($text_groups.get(entry.node) ?? []).append(hole))
+					$text_groups = $text_groups.append({ node: entry.node, hole })
 				}
 				_ => {
 					if position.kind == CData {
@@ -462,7 +483,8 @@ build_plan = |segments, parsed, positions, parents, props, decode| {
 	}
 
 	var $replacement = Dict.empty()
-	for (index, holes) in $text_groups.to_list() {
+	var $token_cursor = 0
+	for (index, holes) in group_runs($text_groups, |entry| entry.node) {
 		node = $nodes.get(index) ?? empty_node
 		span = match node.origin {
 			Authored(value) => value
@@ -474,9 +496,11 @@ build_plan = |segments, parsed, positions, parents, props, decode| {
 		var $pieces = []
 		var $start = span.start
 		var $first = True
-		for hole in holes {
+		for { hole, .. } in holes {
 			if hole.offset > $start {
-				value = decode_source_region(parsed.source, $start, hole.offset, cdata_markup, decode)?
+				region = decode_source_region(parsed.source, $token_cursor, $start, hole.offset, cdata_markup, decode)?
+				$token_cursor = region.cursor
+				value = region.value
 				part = { kind: Text(value), attributes: [], children: [], origin: Authored({ start: $start, end: hole.offset }) }
 				if $first {
 					$nodes = $nodes.set(index, part) ?? []
@@ -500,29 +524,31 @@ build_plan = |segments, parsed, positions, parents, props, decode| {
 			$start = hole.offset
 		}
 		if $start < content_end {
-			value = decode_source_region(parsed.source, $start, content_end, cdata_markup, decode)?
+			region = decode_source_region(parsed.source, $token_cursor, $start, content_end, cdata_markup, decode)?
+			$token_cursor = region.cursor
+			value = region.value
 			$pieces = $pieces.append($nodes.len())
 			$nodes = append_bounded($nodes, { kind: Text(value), attributes: [], children: [], origin: Authored({ start: $start, end: content_end }) }, props.max_nodes)?
 		}
 		$replacement = $replacement.insert(index, $pieces)
 	}
-	var $by_parent = Dict.empty()
+	var $parent_entries = []
 	var $at_roots = []
 	for insertion in $insertions {
 		hole = insertion.hole
 		index = $nodes.len()
 		$nodes = append_bounded($nodes, { kind: Text(""), attributes: [], children: [], origin: Authored({ start: hole.offset, end: hole.offset }) }, props.max_nodes)?
 		$slots = $slots.append({ index: hole.index, location: { start: hole.offset, end: hole.offset }, target: TextSlot({ node: index }), expected: Language(Text) })
-		entry = { offset: hole.offset, node: index }
 		match insertion.parent {
 			Ok(parent) => {
-				$by_parent = $by_parent.insert(parent, ($by_parent.get(parent) ?? []).append(entry))
+				$parent_entries = $parent_entries.append({ parent, node: index, offset: hole.offset })
 			}
 			Err(_) => {
-				$at_roots = $at_roots.append(entry)
+				$at_roots = $at_roots.append({ offset: hole.offset, node: index })
 			}
 		}
 	}
+	by_parent = Dict.from_list(group_runs(LinearOrder.by_key($parent_entries, |entry| entry.parent), |entry| entry.parent))
 	# A while cursor preserves unique ownership while updating the arena;
 	# iterating over the same list while modifying it would copy each update.
 	$index = 0
@@ -532,7 +558,7 @@ build_plan = |segments, parsed, positions, parents, props, decode| {
 		for child in node.children {
 			$children = $children.concat($replacement.get(child) ?? [child])
 		}
-		children = merge_insertions($nodes, $children, $by_parent.get($index) ?? [])
+		children = merge_insertions($nodes, $children, by_parent.get($index) ?? [])
 		$nodes = $nodes.set($index, { ..node, children }) ?? []
 		$index = $index + 1
 	}
@@ -545,7 +571,7 @@ build_plan = |segments, parsed, positions, parents, props, decode| {
 	if $nodes.len() > props.max_nodes {
 		return Err(InvalidMarkup(Diagnostic.{ problem: LimitExceeded({ resource: Nodes, max: props.max_nodes, observed: AtLeast(props.max_nodes + 1) }), location: LineColumn({ line: 1, column: 1 }), path: [] }))
 	}
-	Ok({ segments, parsed: { ..parsed, tree: { nodes: $nodes, roots } }, slots: $slots.sort_with(|a, b| if (a.index < b.index) Before else if (a.index > b.index) After else Same) })
+	Ok({ segments, parsed: { ..parsed, tree: { nodes: $nodes, roots } }, slots: LinearOrder.by_key($slots, |slot| slot.index) })
 }
 
 Interval : { span : MarkupCore.Span, node : U64 }
@@ -556,10 +582,27 @@ empty_interval = { span: { start: 0, end: 0 }, node: 0 }
 empty_attribute_interval : { span : MarkupCore.Span, node : U64, attribute : U64 }
 empty_attribute_interval = { span: { start: 0, end: 0 }, node: 0, attribute: 0 }
 
-order : U64, U64 -> [Before, Same, After]
-order = |a, b| if (a < b) Before else if (a > b) After else Same
+# Collect each contiguous run before inserting it into a dictionary. Appending
+# to a list still owned by a dictionary would copy its prefix at every hole.
+group_runs : List(a), (a -> U64) -> List((U64, List(a)))
+group_runs = |items, key| {
+	first = items.first() ?? return []
+	var $id = key(first)
+	var $group = []
+	var $groups = []
+	for item in items {
+		id = key(item)
+		if id != $id {
+			$groups = $groups.append(($id, $group))
+			$group = []
+			$id = id
+		}
+		$group = $group.append(item)
+	}
+	$groups.append(($id, $group))
+}
 
-merge_insertions : List(MarkupCore.Node), List(U64), List({ offset : U64, node : U64 }) -> List(U64)
+merge_insertions : List(MarkupCore.Node), List(U64), List({ offset : U64, node : U64, .. }) -> List(U64)
 merge_insertions = |nodes, children, insertions| {
 	var $out = []
 	var $cursor = 0
@@ -571,7 +614,7 @@ merge_insertions = |nodes, children, insertions| {
 			Err(_) => 0
 		}
 		while $cursor < insertions.len() {
-			entry = insertions.get($cursor) ?? { offset: 0, node: 0 }
+			entry = insertions.get($cursor) ?? break
 			if entry.offset > at {
 				break
 			}
@@ -581,7 +624,7 @@ merge_insertions = |nodes, children, insertions| {
 		$out = $out.append(child)
 	}
 	while $cursor < insertions.len() {
-		$out = $out.append((insertions.get($cursor) ?? { offset: 0, node: 0 }).node)
+		$out = $out.append((insertions.get($cursor) ?? break).node)
 		$cursor = $cursor + 1
 	}
 	$out
@@ -672,12 +715,51 @@ expect {
 		},
 	)
 }
+# Exercise many slots sharing a text node, an insertion parent and a tag.
+expect {
+	[1.U64, 2, 16, 256].all(
+		|count| {
+			segments = ["<g>a"].concat(List.repeat("b", count - 1)).append("c</g><g>").concat(List.repeat("", count - 1)).append("</g>")
+			match xml_plan(segments) {
+				Ok(plan) => {
+					tree = plan.parsed.tree
+					first = tree.roots.first() ?? return False
+					second = tree.nodes.get(tree.roots.last() ?? return False) ?? return False
+					tree.text(first) == Str.join_with(["a"].concat(List.repeat("b", count - 1)).append("c"), "") and plan.slots.len() == count * 2 and second.children == plan.slots.drop_first(count).map(slot_node_index)
+				}
+				Err(_) => False
+			}
+		},
+	)
+}
+expect {
+	attributes = List.repeat("", 256).map_with_index(|_, index| if (index == 0) "<g a0='" else "' a${index.to_str()}='")
+	plan = xml_plan(attributes.append("'/>"))?
+	projection = clone_plan_roots(plan)
+	fanned = MarkupTemplate.fanout(plan, projection.projected, projection.clones, {})?
+	expected = attributes.map_with_index(|_, index| [(index, AttributeSlot({ node: 0, attribute: index })), (index, AttributeSlot({ node: 1, attribute: index }))]).join_map(|pair| pair)
+	fanned.slots.map(|slot| (slot.index, slot.target)) == expected
+}
+expect {
+	plan = xml_plan(["<g>a&amp;", "<![CDATA[b&", "c]]></g><g>&lt;", "&gt;</g>"])?
+	tree = plan.parsed.tree
+	tree.roots.map(|root| tree.text(root)) == ["a&b&c", "<>"]
+}
 expect xml_plan(["<script/>", "<g/>"]).is_ok()
 
 expect MarkupTemplate.parse_segments_with(["<g>", "</g>"], { max_slots: 0 }, |text| MarkupCore.parse_xml_fragment(text, "", {}), MarkupCore.decode_xml_text).is_err()
 expect MarkupTemplate.parse_segments_with(["<g>", "</g>"], { max_source_bytes: 6 }, |text| MarkupCore.parse_xml_fragment(text, "", {}), MarkupCore.decode_xml_text).is_err()
 expect MarkupTemplate.parse_segments_with(["<g>", "</g>"], { max_nodes: 1 }, |text| MarkupCore.parse_xml_fragment(text, "", {}), MarkupCore.decode_xml_text).is_err()
 expect MarkupTemplate.parse_segments_with(["<g>", "</g>"], { max_nodes: 2 }, |text| MarkupCore.parse_xml_fragment(text, "", {}), MarkupCore.decode_xml_text).is_ok()
+
+# A four-byte element and one node cost ten structural work units.
+expect {
+	parse = |limit| MarkupTemplate.parse_segments_with(["<g/>"], { max_work_per_byte: limit }, |text| MarkupCore.parse_xml_fragment(text, "", {}), MarkupCore.decode_xml_text)
+	match parse(2) {
+		Err(InvalidMarkup({ problem: LimitExceeded({ resource: TemplateWork, max: 8, observed: AtLeast(9) }), .. })) => parse(3).is_ok()
+		_ => False
+	}
+}
 
 normalize_lines : Str -> Str
 normalize_lines = |text| Str.join_with(Str.join_with(text.split_on("\r\n"), "\n").split_on("\r"), "\n")
@@ -691,22 +773,12 @@ expect xml_plan(["<g XMLNS='", "'/>"]).is_ok()
 
 # A coalesced text leaf can span ordinary character data and CDATA. Decode
 # each lexical region independently so holes never need synthetic marker text
-# or partial CDATA delimiters. Binary-search the first overlapping region.
-decode_source_region : MarkupCore.Source, U64, U64, Bool, (Str -> Try(Str, [InvalidMarkup(MarkupCore.Error)])) -> Try(Str, [InvalidMarkup(MarkupCore.Error)])
-decode_source_region = |source, start, end, cdata_markup, decode| {
-	var $low = 0
-	var $high = source.tokens.len()
-	while $low < $high {
-		middle = $low + ($high - $low) // 2
-		token = source.tokens.get(middle) ?? { kind: Text, span: { start: 0, end: 0 } }
-		if token.span.end <= start {
-			$low = middle + 1
-		} else {
-			$high = middle
-		}
-	}
+# or partial CDATA delimiters. Text groups follow source order. Preserve a
+# partially decoded token for the next piece if a hole falls inside it.
+decode_source_region : MarkupCore.Source, U64, U64, U64, Bool, (Str -> Try(Str, [InvalidMarkup(MarkupCore.Error)])) -> Try({ value : Str, cursor : U64 }, [InvalidMarkup(MarkupCore.Error)])
+decode_source_region = |source, cursor, start, end, cdata_markup, decode| {
 	var $out = []
-	var $cursor = $low
+	var $cursor = cursor
 	while $cursor < source.tokens.len() {
 		token = source.tokens.get($cursor) ?? { kind: Text, span: { start: 0, end: 0 } }
 		if token.span.start >= end {
@@ -721,9 +793,12 @@ decode_source_region = |source, start, end, cdata_markup, decode| {
 			decoded = if (cdata_markup and token.kind == CData) normalize_lines(text) else decode(text)?
 			$out = $out.concat(decoded.to_utf8())
 		}
+		if token.span.end > end {
+			break
+		}
 		$cursor = $cursor + 1
 	}
-	Ok(Str.from_utf8_lossy($out))
+	Ok({ value: Str.from_utf8_lossy($out), cursor: $cursor })
 }
 
 expect {

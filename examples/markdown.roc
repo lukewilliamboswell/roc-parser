@@ -41,7 +41,7 @@ content =
 
 main! : List(OsStr) => Try({}, _)
 main! = |args| {
-	markdown_input = args.get(1).map_ok(OsStr.display) ?? content
+	markdown_input = args.first().map_ok(OsStr.display) ?? content
 	Stdout.line!(render_content(Markdown.parse_str(markdown_input, {}), ""))?
 	Ok({})
 }
@@ -62,7 +62,7 @@ render_content = |nodes, buf| {
 			render_content(rest, buf.concat("BLOCKQUOTE:\n").concat(render_content(children, "")))
 
 		[ListBlock({ kind, loose, items }), .. as rest] =>
-			render_content(rest, buf.concat("LIST ${kind.to_str()} loose=${render_bool(loose)}:\n").concat(render_list_items(items, "")))
+			render_content(rest, buf.concat("LIST ${kind.to_str()} loose=${if (loose) "true" else "false"}:\n").concat(render_list_items(items, "")))
 
 		[Code({ info, pre }), .. as rest] =>
 			render_content(rest, buf.concat("CODE: info: ${Str.inspect(info)}, pre: ${Str.inspect(pre)}\n"))
@@ -93,54 +93,16 @@ render_list_items = |items, buf| {
 }
 
 render_alignments : List(Markdown.Alignment) -> Str
-render_alignments = |alignments| {
-	join_strs(alignments.map(|alignment| alignment.to_str()), ",")
-}
+render_alignments = |alignments| Str.join_with(alignments.map(|alignment| alignment.to_str()), ",")
 
 render_rows : List(List(List(Markdown.Inline))) -> Str
-render_rows = |rows| {
-	join_strs(rows.map(render_cells), ";")
-}
+render_rows = |rows| Str.join_with(rows.map(render_cells), ";")
 
 render_cells : List(List(Markdown.Inline)) -> Str
-render_cells = |cells| {
-	join_strs(
-		cells.map(
-			|cell| {
-				render_inlines(cell, "")
-			},
-		),
-		"|",
-	)
-}
+render_cells = |cells| Str.join_with(cells.map(|cell| render_inlines(cell, "")), "|")
 
-render_bool : Bool -> Str
-render_bool = |value| {
-	if value {
-		"true"
-	} else {
-		"false"
-	}
-}
-
-join_strs : List(Str), Str -> Str
-join_strs = |items, separator| {
-	join_strs_help(items, separator, "")
-}
-
-join_strs_help : List(Str), Str, Str -> Str
-join_strs_help = |items, separator, acc| {
-	match items {
-		[] =>
-			acc
-
-		[item, .. as rest] if acc.is_empty() =>
-			join_strs_help(rest, separator, item)
-
-		[item, .. as rest] =>
-			join_strs_help(rest, separator, acc.concat(separator).concat(item))
-	}
-}
+## A leading empty cell still occupies a column.
+expect render_cells([[], [Text("Name")]]) == "|Name"
 
 render_inlines : List(Markdown.Inline), Str -> Str
 render_inlines = |inlines, buf| {

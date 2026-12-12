@@ -98,10 +98,10 @@ our writers through external readers, and the independent ofxtools XML writer
 through our reader. `campaign --smoke`, `campaign --seconds N --seed S`,
 `corpus DIR`, and `replay REPRO.json` support reproducible exploration.
 
-The `ofx-raw`, `ofx-stream`, `ofx-roundtrip`, and `ofx-malformed` roc-fuzz targets
+The `ofx-raw`, `ofx-stream`, `ofx-roundtrip`, and `ofx-malformed` roc-star targets
 check source bytes, chunk schedules, independent generated models, incremental
 reader/writer pipelines, and safe recovery. `ofx-ceilings` creates distinct
-chunks inside `Fuzz.measure!` and discards events immediately. Its small/large
+chunks inside `Star.measure!` and discards events immediately. Its small/large
 examples hold chunk size, record size, and depth fixed while increasing record
 count, enforcing constant peak retained memory and linear allocator traffic.
 
@@ -111,7 +111,7 @@ and 256 KiB of unrelated markup. Both the source chunk and captured record must
 be released: only the retained string remains live after the drain. This checks
 retention by returned values separately from the discard-all parser-state test.
 
-The conformance review uses the shared <<correctness-oracle-cache,correctness oracle cache>>.
+The conformance review uses the shared xref:streaming.adoc#correctness-oracle-cache[correctness oracle cache].
 
 Errors use `{ problem, location, path }`. Source failures retain original byte
 coordinates; detached values explicitly identify unavailable locations. Limits

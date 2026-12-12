@@ -1,5 +1,5 @@
 import parser.Svg
-import fuzz.Fuzz
+import star.Fuzz
 
 ## Independent path-command models exercise all command families, relative and
 ## absolute spelling, implicit move-to groups and argument/flag rejection.

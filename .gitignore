@@ -11,6 +11,7 @@ dist/
 __pycache__/
 *.py[cod]
 .roc-fuzz/
+.roc-star/
 .docs-out/
 .docs-api/
 .pages/

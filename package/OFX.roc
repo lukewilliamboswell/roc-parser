@@ -9,12 +9,20 @@ import Parser
 ## transaction elements are preserved in order. Unknown SGML tags are rejected
 ## because their omitted-close behaviour is ambiguous. DTDs are unsupported.
 OFX := { statements : List(OFX.Statement) }.{
+
+	## Compare statements in order, preserving identifiers and exact amount strings.
 	is_eq : _
+
+	## Hash the ordered statements using the same fields as equality.
 	to_hash : _
 
 	## Resource kinds enforced by bounded OFX readers.
 	Resource : [HeaderBytes, TokenBytes, FieldBytes, RecordBytes, Depth, Fields, ExtensionDepth]
+
+	## A syntax, encoding, statement, transaction or resource failure.
 	Problem : [LimitExceeded({ resource : Resource, max : U64, observed : Diagnostic.Observed }), IncompleteDocument, UnfinishedStatement, TrailingContent, NonAsciiHeader, SyntaxMismatch, SelfClosingEndTag, EmptyTagName, MalformedHeaderField(Str), DuplicateHeaderField(Str), UnsupportedHeader(Str), UnsupportedDataFormat(Str), UnsupportedEncoding(Str), CompressionUnsupported, UnknownHeaderField(Str), InconsistentHeader, EncodingCharsetMismatch, UnsupportedCharset(Str), HeaderEncodingMismatch, NonAsciiByte, UnexpectedText, InvalidCharacterData, InvalidEncoding(Streaming.EncodingError), DtdUnsupported, PaddedCdataUnsupported, MalformedCommentOrCdata, SgmlCommentUnsupported, CdataPlacementUnsupported, ProcessingInstructionPlacement, PrologueOrder, MalformedXmlDeclaration, XmlDeclarationOrder, DeclarationEncodingMismatch, MalformedProcessingInstruction, UnsupportedXmlHeader, UnknownProcessingInstruction, UnsupportedDeclaration, InvalidTagName(Str), ExpectedRoot, MultipleRoots, InvestmentUnsupported, UnsupportedElement(Str), UnknownSgmlTag(Str), NestedScalar, NestedStatement, InvalidParent({ element : Str, parent : Str }), AccountOrder, DuplicateBalance(Str), NestedRecord, RecordOutsideStatement, MismatchedClosingTag({ actual : Str, expected : Try(Str, [NoOpenElement]) }), MalformedRecord, EmptyStatement, UnexpectedTransactionText, NestedTransactionScalar, InvalidSignon, UnnormalizedContext, InvalidContextCharacter, InvalidUid, InvalidWrapper, InvalidCurrency(Diagnostic.Excerpt), MissingAccountId, MissingBankId, InvalidStartTimestamp(Diagnostic.Excerpt), InvalidEndTimestamp(Diagnostic.Excerpt), UnnormalizedTransaction, ExpectedExtensionElement, DuplicateExtension(Str), ExtensionOrder(Str), InvalidTransactionCharacter, InvalidTransactionType(Str), InvalidPostedTimestamp(Diagnostic.Excerpt), InvalidAmount(Diagnostic.Excerpt), MissingTransactionId, InvalidBalance(Balance), InvalidExtensionText(Str), InvalidExtensionName(Str), ExtensionAttributesUnsupported, UnknownSgmlExtension(Str), UnrepresentableCharacter(Str), HeaderChanged, TransactionOutsideList, BalanceOutsideStatement, BalanceOrder, StatementEnded, InvalidAggregate, UnsupportedScalarField(Str), FieldAttributesUnsupported, MissingXmlDeclaration, ContextOrder(Str), SignonOrder, UnsuccessfulResponse(Str), DuplicateField(Str)]
+
+	## The OFX problem with its location and path when available.
 	Error : Diagnostic(Problem)
 
 	## Writer wire syntax; readers detect either family.
@@ -177,8 +185,8 @@ collect_bytes = |bytes, props| {
 			Item(StatementStart(context)) => {
 				$current = empty_statement(context)
 			}
-			Item(Transaction(transaction)) => {
-				$current = { ..$current, transactions: $current.transactions.append(transaction) }
+			Item(Transaction(entry)) => {
+				$current = { ..$current, transactions: $current.transactions.append(entry) }
 			}
 			Item(LedgerBalance(balance)) => {
 				$current = { ..$current, ledger_balance: Ok(balance) }
@@ -309,7 +317,9 @@ advance = |state, bytes, ending| {
 		byte = bytes.get($at) ?? 0
 		if $s.header_done and $s.token_mode {
 			end = bounded_end($at, bytes.len(), $s.token.len(), $s.props.max_token_bytes)
-			scanned = scan_token($s.token, bytes, $at, end, $s.quote)
+			prefix = $s.token
+			$s = { ..$s, token: [] }
+			scanned = scan_token(prefix, bytes, $at, end, $s.quote)
 			$s = move_span($s, bytes, $at, scanned.at)
 			$at = scanned.at
 			$s = { ..$s, token: scanned.token, quote: scanned.quote }
@@ -352,7 +362,7 @@ advance = |state, bytes, ending| {
 				} else {
 					$s = { ..$s, header: $s.header.append(byte) }
 					if $s.header.len() > $s.props.max_token_bytes {
-						return { state: { ..$s, terminal: True }, consumed: $at, outcome: Failed(located_problem($s, LimitExceeded({ resource: HeaderBytes, max: state.props.max_token_bytes, observed: AtLeast((state.props.max_token_bytes) + 1) }))) }
+						return { state: { ..$s, terminal: True }, consumed: $at, outcome: Failed(located_problem($s, LimitExceeded({ resource: HeaderBytes, max: $s.props.max_token_bytes, observed: AtLeast(($s.props.max_token_bytes) + 1) }))) }
 					}
 				}
 			} else {
@@ -810,7 +820,15 @@ Scalars : { values : List(Str), seen : U8 }
 empty_scalars : Scalars
 empty_scalars = { values: [], seen: 0 }
 
-Whole : { reader : Box(State), limits : WholeLimits, nodes : List(Xml.Node), frames : List(CaptureFrame), capture_base : U64, capture_start : U64, scalars : Scalars, current : Current, statements : List(OFX.Statement) }
+Whole : WholeWith(Box(State))
+
+WholeWith(reader) : { reader : reader, limits : WholeLimits, nodes : List(Xml.Node), frames : List(CaptureFrame), capture_base : U64, capture_start : U64, scalars : Scalars, current : Current, statements : List(OFX.Statement) }
+
+map_reader : WholeWith(a), (a -> b) -> WholeWith(b)
+map_reader = |whole, transform| {
+	{ reader, limits, nodes, frames, capture_base, capture_start, scalars, current, statements } = whole
+	{ reader: transform(reader), limits, nodes, frames, capture_base, capture_start, scalars, current, statements }
+}
 
 current_statement : OFX.Context -> Current
 current_statement = |context| { info: Box.box({ context, ledger_balance: Err(Missing), available_balance: Err(Missing) }), transactions: [] }
@@ -878,7 +896,8 @@ whole_outer = |bytes, input, event, span| {
 	if !$reader.header_done {
 		$reader = read_header($reader).map_err(|_| UseStreaming)?
 	}
-	whole = { reader: Box.box($reader), limits, nodes, frames, capture_base, capture_start, scalars, current, statements }
+	# Keep the reader unboxed until the event handler finishes its updates.
+	whole = { reader: $reader, limits, nodes, frames, capture_base, capture_start, scalars, current, statements }
 	match event {
 		Start(value) => {
 			if !value.attributes.is_empty() or (!leaf_tag(value.name) and !aggregate_tag(value.name) and !valid_name(value.name)) {
@@ -894,16 +913,11 @@ whole_outer = |bytes, input, event, span| {
 			whole_outer_text(whole, value.value)
 		}
 		CData(_) => Err(UseStreaming)
-		Comment(_) => Ok(whole)
-		Gap(_) => {
-			if width > limits.record {
-				return Err(UseStreaming)
-			}
-			Ok(whole)
-		}
+		Gap(_) if width > limits.record => Err(UseStreaming)
+		Comment(_) | Gap(_) => Ok(map_reader(whole, Box.box))
 		Declaration(_) | ProcessingInstruction(_) => {
 			{ reader: prior, limits: caps, nodes: ns, frames: fs, capture_base: base, capture_start: start, scalars: sv, current: statement, statements: complete } = whole
-			consumed = consume_token({ ..Box.unbox(prior), token: bytes.sublist({ start: span.start, len: width }) }).map_err(|_| UseStreaming)?
+			consumed = consume_token({ ..prior, token: bytes.sublist({ start: span.start, len: width }) }).map_err(|_| UseStreaming)?
 			if consumed.state.encoding != Utf8 {
 				return Err(UseStreaming)
 			}
@@ -912,10 +926,10 @@ whole_outer = |bytes, input, event, span| {
 	}
 }
 
-whole_start : Whole, Str, Bool, Xml.SourceSpan -> Try(Whole, [UseStreaming])
+whole_start : WholeWith(State), Str, Bool, Xml.SourceSpan -> Try(Whole, [UseStreaming])
 whole_start = |input, name, empty, span| {
 	{ reader, limits, nodes, frames, capture_base, capture_start, scalars, current, statements } = input
-	consumed = consume_name(Box.unbox(reader), name, False, False, [], span.end - span.start, "").map_err(|_| UseStreaming)?
+	consumed = consume_name(reader, name, False, False, [], span.end - span.start, "").map_err(|_| UseStreaming)?
 	{ state: next, outcome } = consumed
 	active = !next.capture_tag.is_empty()
 	if active and (span.end - span.start > limits.record or next.stack.is_empty()) {
@@ -927,7 +941,7 @@ whole_start = |input, name, empty, span| {
 		if active {
 			capture_close(whole, span)
 		} else {
-			whole_outer_close(whole)
+			whole_outer_close(map_reader(whole, Box.unbox))
 		}
 	} else {
 		Ok(whole)
@@ -1114,19 +1128,17 @@ whole_children = |nodes, first| {
 	$out
 }
 
-whole_outer_close : Whole -> Try(Whole, [UseStreaming])
+whole_outer_close : WholeWith(State) -> Try(Whole, [UseStreaming])
 whole_outer_close = |input| {
-	{ reader, limits, nodes, frames, capture_base, capture_start, scalars, current, statements } = input
-	state = Box.unbox(reader)
+	{ reader: state, limits, nodes, frames, capture_base, capture_start, scalars, current, statements } = input
 	name = state.stack.last().map_err(|_| UseStreaming)?.name
 	consumed = close_tag(state, name, "", Err(Missing)).map_err(|_| UseStreaming)?
 	whole_action({ reader: Box.box(consumed.state), limits, nodes, frames, capture_base, capture_start, scalars, current, statements }, consumed.outcome)
 }
 
-whole_outer_text : Whole, Str -> Try(Whole, [UseStreaming])
+whole_outer_text : WholeWith(State), Str -> Try(Whole, [UseStreaming])
 whole_outer_text = |input, value| {
-	{ reader, limits, nodes, frames, capture_base, capture_start, scalars, current, statements } = input
-	state = Box.unbox(reader)
+	{ reader: state, limits, nodes, frames, capture_base, capture_start, scalars, current, statements } = input
 	top = state.stack.last().map_ok(|frame| frame.name) ?? ""
 	if !leaf_tag(top) {
 		if !value.trim().is_empty() {

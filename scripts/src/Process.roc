@@ -35,8 +35,4 @@ Process := [].{
 		}
 		Err(MissingExecutable(command))
 	}
-	digest! = |bytes| {
-		output = run!(["openssl", "dgst", "-sha256"], ".", bytes, 30_000)?
-		Str.from_utf8_lossy(output.stdout_bytes).trim().split_on(" ").last().map_err(|_| InvalidDigest)
-	}
 }

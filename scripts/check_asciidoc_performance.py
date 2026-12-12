@@ -997,14 +997,15 @@ def build(args, output):
             raise ValueError('reused binary build receipt does not match optimized current sources')
         return binary, receipt
     compiler = compiler_identity(args.roc)
-    command = [compiler['path'], 'build', str(args.root / 'scripts/asciidoc/performance.roc'), '--output=' + str(binary)]
+    flags = ['--opt=dev'] if args.smoke else []
+    command = [compiler['path'], 'build', *flags, str(args.root / 'scripts/asciidoc/performance.roc'), '--output=' + str(binary)]
     binary.unlink(missing_ok=True)
     result = subprocess.run(command, capture_output=True, text=True, timeout=args.build_timeout)
     if result.returncode != 0 or not binary.exists():
         raise ValueError('native build failed: ' + result.stdout + result.stderr)
     if source_identity(args.root) != identity or compiler_identity(args.roc) != compiler:
         raise ValueError('build inputs changed during compilation')
-    receipt = {'schema_version': 1, 'compiler': compiler, 'build_flags': [], 'source_identity': identity,
+    receipt = {'schema_version': 1, 'compiler': compiler, 'build_flags': flags, 'source_identity': identity,
                'binary_sha256': digest(binary), 'command': command}
     receipt_path.write_text(json.dumps(receipt, indent=2) + '\n')
     return binary, receipt

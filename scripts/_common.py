@@ -59,7 +59,7 @@ def report_failure(
 
 
 def measured_allocations(binary: Path | str, input_path: Path | str, *, timeout: float, cwd: Path | str | None = None) -> int:
-    """Count one input's allocations in the `parse` region of a roc-fuzz target.
+    """Count one input's allocations in the `parse` region of a roc-star target.
 
     `TARGET measure` prints that input's named observations as a JSON list.
     """

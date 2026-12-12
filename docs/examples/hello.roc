@@ -9,7 +9,7 @@ import parser.Parser
 # tag::parse[]
 main! : List(OsStr) => Try({}, _)
 main! = |args| {
-	input = args.get(1).map_ok(OsStr.display) ?? "2024"
+	input = args.first().map_ok(OsStr.display) ?? "2024"
 	match (Parser.Utf8.digits({})).parse_str(input) {
 		Ok(number) => Stdout.line!("Parsed the number ${number.to_str()}")?
 		Err(_) => Stdout.line!("Not a number: ${input}")?
@@ -18,4 +18,5 @@ main! = |args| {
 }
 # end::parse[]
 
-expect (Parser.Utf8.digits({})).parse_str("42") == Ok(42)
+## Parse a decimal number.
+expect (Parser.Utf8.digits({})).parse_str("42")? == 42

@@ -1,4 +1,4 @@
-import fuzz.Fuzz
+import star.Fuzz
 import parser.RocSyntax
 
 ## Arbitrary bytes must produce a bounded, lossless and well-formed syntax tree.

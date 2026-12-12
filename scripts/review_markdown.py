@@ -348,7 +348,7 @@ def render_blocks(blocks: list) -> str:
 def build_probe(work: Path) -> Path:
     out = work / "bin" / "markdown-probe"
     out.parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run([ROC, "build", str(DATA / "probe.roc"), f"--output={out}"], check=True, cwd=ROOT)
+    subprocess.run([ROC, "build", "--opt=dev", str(DATA / "probe.roc"), f"--output={out}"], check=True, cwd=ROOT)
     return out
 
 
@@ -599,32 +599,6 @@ def differential(probe: Path, samples: list[tuple[str, str, str]], report_path: 
     return counts
 
 
-def decode_roc_string(literal: str) -> str:
-    """Decode a Roc string literal as printed by Str.inspect."""
-    assert literal.startswith('"') and literal.endswith('"'), literal[:40]
-    body = literal[1:-1]
-    out = []
-    index = 0
-    simple = {"n": "\n", "r": "\r", "t": "\t", '"': '"', "\\": "\\", "$": "$"}
-    while index < len(body):
-        ch = body[index]
-        if ch == "\\":
-            nxt = body[index + 1]
-            if nxt in simple:
-                out.append(simple[nxt])
-                index += 2
-            elif nxt == "u":
-                close = body.index(")", index)
-                out.append(chr(int(body[index + 3:close], 16)))
-                index = close + 1
-            else:
-                raise ValueError(f"unknown escape \\{nxt}")
-        else:
-            out.append(ch)
-            index += 1
-    return "".join(out)
-
-
 def generated(args) -> int:
     """Differential check of a typed target's generated Markdown: run the
     target's `show` on every corpus entry, then compare the library with
@@ -633,13 +607,15 @@ def generated(args) -> int:
     work = Path(args.work)
     probe = Path(args.probe) if args.probe else build_probe(work)
     samples = []
-    for path in sorted(Path(args.corpus).iterdir()):
-        shown = subprocess.run([args.binary, "show", str(path)], capture_output=True, timeout=60)
-        text = shown.stdout.decode("utf-8", "replace") + shown.stderr.decode("utf-8", "replace")
-        match = re.search(r'^(inline|doc): (".*")$', text, re.M)
-        if not match:
-            continue
-        samples.append((path.name, match.group(1), decode_roc_string(match.group(2))))
+    for path in sorted(item for item in Path(args.corpus).iterdir() if item.is_file()):
+        shown = subprocess.run([args.binary, "--target=markdown-inline-ast", "show", str(path)],
+                               capture_output=True, timeout=60, check=True)
+        payload = json.loads(shown.stdout)
+        if payload["mode"] not in ("inline", "doc") or not isinstance(payload["markdown"], str):
+            raise ValueError(f"invalid generated Markdown for {path}")
+        samples.append((path.name, payload["mode"], payload["markdown"]))
+    if not samples:
+        raise ValueError("no corpus inputs for markdown-inline-ast")
     counts = differential(probe, samples, work / "generated-report.json", args.show)
     print(f"generated: {len(samples)} samples; {counts}")
     return 1 if counts["fail"] else 0
@@ -662,7 +638,7 @@ def main() -> int:
     corpus_parser.add_argument("--max-len", type=int, default=4096)
     corpus_parser.add_argument("--show", type=int, default=10)
     generated_parser = sub.add_parser("generated")
-    generated_parser.add_argument("binary", help="built typed fuzz target (e.g. markdown-inline-ast)")
+    generated_parser.add_argument("binary", help="shared Text suite executable")
     generated_parser.add_argument("corpus")
     generated_parser.add_argument("--show", type=int, default=10)
     args = parser.parse_args()

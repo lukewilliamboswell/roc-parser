@@ -1,7 +1,7 @@
 #!/usr/bin/env roc-stable
 app [main!] {
 	cli: platform "https://github.com/roc-lang/basic-cli/releases/download/0.28.1/7brgwR8YUqfeGrkdfF1V4GPPN7DnP7ftqub9KcrTEZtr.tar.zst",
-	roc: "nightly-2026-11-25-d5a4f1e",
+	roc: "0.1.0",
 	weaver: "https://github.com/lukewilliamboswell/weaver/releases/download/0.10.2/7CdYzjBAJmprmnK45oTpmH6BXt76ZASN2Ck5uZQEoWsK.tar.zst",
 }
 
@@ -60,7 +60,7 @@ reviews! = |requested| {
 	var $failed = []
 	for review in selected {
 		Stdout.line!("== ${review.name}: ${Str.join_with(review.args, " ")}").map_err(|_| "cannot print review")?
-		ran = Cmd.new(OsStr.from_str(python)).args(review.args.map(OsStr.from_str)).env("PATH", OsStr.from_str("${parent}:${path}")).run!().map_err(|_| "review did not complete: ${review.name}")?
+		ran = Cmd.new(OsStr.from_str(python)).args(review.args.map(OsStr.from_str)).env("PATH", OsStr.from_str("${parent}:${path}")).stdout(Inherit).stderr(Inherit).run!().map_err(|_| "review did not complete: ${review.name}")?
 		if ran.status != Exited(0) {
 			$failed = $failed.append(review.name)
 		}

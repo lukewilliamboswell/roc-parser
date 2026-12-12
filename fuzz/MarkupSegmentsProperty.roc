@@ -1,5 +1,5 @@
 import parser.Svg
-import fuzz.Fuzz
+import star.Fuzz
 import parser.Markup
 import parser.Html
 import MarkupCheck

@@ -26,8 +26,8 @@ format-specific decoder and output unit:
 |HTTP/1.1 |`HTTP.Request.decoder`, `HTTP.Response.decoder` |Heads, body fragments, trailers and message boundaries
 |===
 
-CSV, QIF, OFX and JSON also provide writer constructors (`record_encoder` for JSON). Pass an encoder to
-`encoder.write_iter(items)` or `encoder.write_stream(items)`.
+CSV, QIF, OFX and JSON also provide writer constructors (`record_encoder` for JSON). Call
+`encoder.write_iter(items)` or `encoder.write_stream(items)` on the configured encoder.
 Set `chunk_bytes` in the encoder constructor props (64 KiB by default). See
 xref:json.adoc#json-streaming[JSON record streams],
 xref:xml.adoc#xml-streaming[chunked XML events] and
@@ -118,15 +118,10 @@ transient execution failures are never stored. Cached answers remain usable
 without installed oracle packages when their version receipt matches the
 requested dependency pins.
 
-These comparisons and their caches are local-only. Share the cache directory
-across local runs to reuse unchanged reference answers; each comparison still
-builds and executes the current Roc probe.
-
-
 [#_implement_another_chunk_decoder]
 == Implement another chunk decoder
 
-`Parser.Step` returns the updated state, the number of bytes consumed from
+Return a `Parser.Step` with the updated state, the number of bytes consumed from
 this call, and `Item`, `RecordError`, `NeedInput`, `Done` or `Failed`.
 A decoder must retain unfinished syntax and its original byte positions.
 It must drain pending output before requesting more input. `NeedInput` consumes

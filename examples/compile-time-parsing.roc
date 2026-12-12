@@ -61,10 +61,10 @@ count = "42"
 # end::custom[]
 
 import "assets/compile-time-source.roc" as source_text : Str
-source = Parser.Quotation.require(RocSyntax.validate({ source: source_text, name: "compile-time-source.roc" }))
+parsed_source = Parser.Quotation.require(RocSyntax.validate({ source: source_text, name: "compile-time-source.roc" }))
 
 main! = |_args| {
-	person = people.value.first() ?? { name: "", age: 0 }
+	person = people.value.first()?
 	Stdout.line!("${config.name} on port ${config.port.to_str()}")?
 	Stdout.line!("${person.name} is ${person.age.to_str()}")?
 	Stdout.line!("${table.records.len().to_str()} CSV records")?
@@ -72,5 +72,8 @@ main! = |_args| {
 	Ok({})
 }
 
-expect answer.get("answer") == Ok(Text("yes"))
-expect source.consumed
+## Disabling the legacy-boolean lint preserves the plain scalar as text.
+expect answer.get("answer")? == Text("yes")
+
+## The imported Roc file parses completely.
+expect parsed_source.consumed

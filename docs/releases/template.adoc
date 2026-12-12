@@ -1,0 +1,31 @@
+= roc-parser <version>
+
+// Describe what changes for callers. Include the symptom or input for fixes.
+// Remove these prompts and any unused sections before review.
+
+== Use this release
+
+Use the compiler listed under Compilers. Save this example as `main.roc`.
+
+[source,roc]
+----
+app [main!] {
+    cli: platform "https://github.com/roc-lang/basic-cli/releases/download/0.28.1/7brgwR8YUqfeGrkdfF1V4GPPN7DnP7ftqub9KcrTEZtr.tar.zst",
+    parser: "{package-url}",
+}
+
+import cli.Stdout
+import parser.CSV
+
+main! = |_args| {
+    table = CSV.parse_str("id,name\n1,Ada\n", {})?
+    Stdout.line!(table.records.len().to_str())
+}
+----
+
+Run `roc main.roc`. The program prints `2` because both lines are records.
+
+== Upgrade
+
+// Name any changed signatures, accepted input or error tags. Show how to
+// migrate a caller. The publisher inserts the package URL and compiler versions.

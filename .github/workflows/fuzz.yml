@@ -1,10 +1,8 @@
 name: Roc property campaigns
 
-# Native Roc coverage-guided campaigns on the latest nightly: ten minutes per
-# property, using shared prebuilt executables. Pull requests run smoke-sized
-# campaigns in ci.yml. Cross-language
-# oracle and performance comparisons run locally. The fuzz corpus grows in the
-# Actions cache, keyed by target, nightly and fuzz sources.
+# Build the shared suites once with Blueprint's pinned Roc compiler.
+# PRs run short smoke checks. Scheduled campaigns run for ten minutes per
+# property and reuse the corpus for this toolchain and target.
 on:
   schedule:
     - cron: "17 3 * * *"
@@ -17,26 +15,11 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  nightly:
-    name: Resolve the Roc nightly
+  build:
+    name: Build shared fuzz executables
     if: >-
       (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
       github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    outputs:
-      tag: ${{ steps.nightly.outputs.tag }}
-    steps:
-      - id: nightly
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: echo "tag=$(gh api repos/roc-lang/nightlies/releases/latest --jq .tag_name)" >> "$GITHUB_OUTPUT"
-
-  build:
-    name: Build shared fuzz executables
-    needs: nightly
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -45,10 +28,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: lukewilliamboswell/roc-automation/actions/setup-blueprint@2b0ffc9c556f465759ca81055bb819c7e15624eb
-      - uses: lukewilliamboswell/roc-automation/actions/setup-roc-nightly@2b0ffc9c556f465759ca81055bb819c7e15624eb
+      - uses: lukewilliamboswell/roc-automation/actions/setup-blueprint@c554614bc0fe370558c10845ba94e9ef355fe11e
         with:
-          nightly-tag: ${{ needs.nightly.outputs.tag }}
+          cache: 'true'
+          cache-workload: fuzz
       - run: blueprint run fuzz -- build --ci all --jobs 2
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -59,7 +42,7 @@ jobs:
 
   fuzz:
     name: Fuzz ${{ matrix.target }}
-    needs: [nightly, build]
+    needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
@@ -135,20 +118,23 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: lukewilliamboswell/roc-automation/actions/setup-blueprint@2b0ffc9c556f465759ca81055bb819c7e15624eb
-      - uses: lukewilliamboswell/roc-automation/actions/setup-roc-nightly@2b0ffc9c556f465759ca81055bb819c7e15624eb
+      - uses: lukewilliamboswell/roc-automation/actions/setup-blueprint@c554614bc0fe370558c10845ba94e9ef355fe11e
         with:
-          nightly-tag: ${{ needs.nightly.outputs.tag }}
+          cache: 'true'
+          cache-workload: fuzz
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: fuzz-executables
           path: .roc-parser-tmp/fuzz/bin/
+      # The artifact service restores every file without execute permission.
+      - name: Restore executable permissions for the shared suites
+        run: find .roc-parser-tmp/fuzz/bin -type f ! -name "*.identity" -exec chmod +x {} +
       - name: Restore and save the corpus
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .roc-parser-tmp/fuzz/corpus/${{ matrix.target }}
-          key: fuzz-${{ runner.os }}-${{ matrix.target }}-${{ needs.nightly.outputs.tag }}-${{ hashFiles('fuzz/**') }}-${{ github.run_id }}
-          restore-keys: fuzz-${{ runner.os }}-${{ matrix.target }}-${{ needs.nightly.outputs.tag }}-
+          key: fuzz-${{ runner.os }}-${{ matrix.target }}-${{ hashFiles('Blueprint.lock') }}-${{ hashFiles('fuzz/**') }}-${{ github.run_id }}
+          restore-keys: fuzz-${{ runner.os }}-${{ matrix.target }}-${{ hashFiles('Blueprint.lock') }}-
       - name: Run a ten-minute campaign
         env:
           TARGET: ${{ matrix.target }}

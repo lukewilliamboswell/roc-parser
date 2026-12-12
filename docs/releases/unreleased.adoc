@@ -1,4 +1,4 @@
 = Unreleased changes
 
-Read the {src}/docs/releases/7.0.0.adoc[7.0.0 notes] for the latest XML
-performance and contributor tooling changes.
+Read the {src}/docs/releases/8.0.0.adoc[8.0.0 notes] for the namespaced XML
+writer migration and parser performance changes.

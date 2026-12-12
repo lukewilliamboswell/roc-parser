@@ -10,38 +10,28 @@ endif::[]
 :idprefix: _
 :idseparator: _
 
-This chapter is for contributors who change a parser and need to know whether
-the change is correct. The first half explains how roc-parser checks its
-parsers beyond the `expect` tests: property tests driven by a fuzzer, and
-reviews against a mature reference implementation. The second half is a set of
-how-to sections: run the targets, reproduce and minimise a failure, turn it
-into a regression, and update a conformance baseline.
+Use a property to check a rule across many inputs. For example, a CSV record
+split across chunks should decode the same way as the complete record. An
+independent parser can also catch mistakes shared by the generator and parser.
 
-It assumes the setup in <<contributing>>, including the latest Roc nightly,
-which CI uses too. Every command below uses that compiler:
+Follow xref:contributing.adoc#contributing[the contributor setup] and run
+the commands from the repository root. Blueprint supplies Roc 0.1.0 for scripts and fuzz targets.
+Roc downloads the https://github.com/lukewilliamboswell/roc-star/releases/tag/0.10.0[roc-star 0.10.0]
+platform, including the native runner.
 
 [source,bash]
 ----
-export ROC=/path/to/roc_nightly/roc
+blueprint run fuzz -- list
+blueprint run fuzz -- smoke csv --runs 200
+blueprint run fuzz -- campaign csv --seconds 600
 ----
 
-== Why property tests
+== Choose a property
 
-An `expect` test checks one input that somebody thought of. Parsers fail on the
-inputs nobody thought of: a carriage return on its own, a quote in the middle
-of a field, 100,000 nested brackets. A property test states something that must
-hold for _every_ input, and a fuzzer searches for an input where it does not.
-
-The fuzzer is https://github.com/lukewilliamboswell/roc-fuzz[roc-fuzz], a Roc
-platform that embeds libFuzzer. It is coverage guided: it keeps inputs that
-reach new code and mutates them further, so it finds deep paths far faster than
-random input would. The targets are library quality tests, not a security
-programme. The established targets run on pull requests and nightly in CI.
-The HTML/SVG/MathML targets are local-only: `smoke all` includes them, while
-CI uses `smoke --ci all` and the scheduled matrix excludes them.
-
-A failing property is a bug in the parser, or occasionally in the property.
-Either way the outcome is a fix: see <<property-testing-fix-the-cause>>.
+The runner uses libFuzzer to keep inputs that reach new code and mutate
+them further. Pull requests run every property, including markup and diagnostic
+ownership. Run `blueprint run fuzz -- list --ci` to see which properties also
+run in scheduled campaigns.
 
 Keep the committed seeds small. A generator should describe a class of inputs
 and a property should check its contract across sizes and variations. Prefer
@@ -50,27 +40,16 @@ large lists of prescribed input/output pairs. Shrink failures and keep a small
 explicit regression witness when it explains a contract the generator would
 otherwise miss.
 
-Expanded corpora, timing samples and comparison scaffolds belong in ignored
-`.roc-parser-tmp/` storage. Generate scaling documents from parameters. Recreate
-external suites from pinned revisions with verified hashes, retaining the
-acquisition recipe and pins in Git. Replacing a dataset must preserve its useful
-checks; moving assertions out of the repository is not a substitute for them.
+Keep expanded corpora and performance reports under `.roc-parser-tmp/`.
+Pin external suites by revision and verify the downloaded bytes by hash.
 
 == Three kinds of target
 
-Each `fuzz/*Property.roc` module owns one property. The `*Properties.roc`
-applications use roc-fuzz 0.7.0 `Fuzz.suite` to group independent properties into
-shared executables. Markup has a local suite; allocation checks that require a
-different compiler profile retain separate executables. Each property
-retains its name, examples, corpus and reports; selection happens through the
-executable's `--target` option rather than a byte added to the input.
-
-The specializing Records executable runs the CSV and OFX retention
-properties alongside the other record properties. Each retention target
-keeps its diagnostic assertions, ownership fence and allocation ceilings.
-
-Properties come in three kinds, which differ in what the fuzzer's bytes mean
-and therefore in what the property can check.
+Each `fuzz/*Property.roc` module defines a property. The `*Properties.roc`
+applications group them into shared executables with `Star.suite`. The
+runner selects a property with `--target` and runs its declared examples
+before exploring its corpus. It keeps each property's dictionary, limits,
+inputs and reports separate.
 
 Raw targets (`xml-raw`, `xml-reader`, `xml-limits`, `xmlns-raw`, `yaml-raw`,
 `yaml-source`, `json-raw`, `json-options`, `csv-raw`, `http-raw`,
@@ -83,38 +62,28 @@ re-serialisation. These are called _metamorphic relations_: they relate two
 runs of the parser instead of comparing one run with a known answer. Many raw
 targets also switch to a pathological generator (deep nesting, thousands of
 attributes, long delimiter runs) when the input starts with a marker byte, so
-that the per-input `--timeout` catches quadratic behaviour.
+that `--timeout` catches slow inputs. Use the
+xref:benchmarks.adoc#benchmarks-growth[scaling checks] to measure growth.
 
-The XML pull reader and namespaces have their own raw targets:
+The XML targets also check the following contracts.
 
-* `xml-reader` requires `Xml.reader`'s events to build `Xml.parse_str`'s tree,
-  or to fail with its error; `Reader.element` at a start chosen from the input
-  to build that subtree, with the following events unchanged; and every tag
-  event to be located at a `<`.
-* `xml-limits` uses its first three bytes to choose low `Xml.ReaderProps`
-  limits. A document within them parses to `parse_str`'s tree, one past them
-  fails with a `LimitExceeded` it really exceeds, located no later than any
-  well-formedness error, and the parse holds no more than a ceiling linear in
-  the input and in `max_elements`.
-* `xmlns-raw` requires `Xml.Namespaced` to agree with `Xml` on well-formedness, to give
-  a tree of `Xml`'s shape whose names resolve as an independent walk of the
-  bindings says, and to write trees that read back the same, with their own
-  prefixes and with a table of fresh ones.
-
-`xml-ceilings` is a measuring target: two bytes choose a document shape and
-size, and `Fuzz.measure!` requires the allocator traffic and held bytes of
-`Xml.parse_str`, a loop over `Xml.Reader.next` and `Xml.Namespaced.parse_str` to stay
-under ceilings linear in the document (and, for the reader, in its depth). Its
-22 declared examples are a small and a large document of each shape, and its
-whole input space is a few thousand documents. Ceilings only move down; a
-pull request that raises one states why.
+* `xml-reader` rebuilds the tree from reader events, compares a selected
+  subtree and checks that reading it leaves subsequent events intact.
+* `xml-limits` checks small reader limits against the tree parser and
+  verifies the limit, observed value and location on failure.
+* `xmlns-raw` resolves names independently, checks tree shape and tests
+  round trips with original and fresh prefixes.
+* `xml-ceilings` uses two bytes to select a document shape and size.
+  `Star.measure!` records allocation traffic and live bytes for the tree,
+  reader and namespace parsers. The property checks bounds based on input
+  length and reader depth, including changes in stack capacity.
 
 The `yaml-source` target checks the highlighting API separately from semantic
 parsing: token spans partition every original byte, diagnostics stay in range,
 key categories agree with roles, and repeated tokenization is deterministic.
 It reuses the YAML seed corpus and dictionary. Run a short check with
-`scripts/fuzz.roc smoke yaml-source`, or explore more locally with
-`scripts/fuzz.roc campaign yaml-source --seconds 600`.
+`blueprint run fuzz -- smoke yaml-source`, or explore more locally with
+`blueprint run fuzz -- campaign yaml-source --seconds 600`.
 
 Structured targets (`csv-roundtrip`, `csv-decode`, `xml-roundtrip`,
 `xml-malformed`, `xmlns-roundtrip`, `yaml-roundtrip`, `yaml-block`, `json-roundtrip`,
@@ -130,7 +99,7 @@ builds a random combinator expression and compares the real parser with a
 small reference interpreter of the documented semantics.
 
 Seeded targets (`csv`, `xml`, `yaml`, `http-request`, `http-response`):: The
-original targets read a string through roc-fuzz's `Fuzz.str` generator. They
+original targets read a string through roc-star's `Fuzz.str` generator. They
 start from reviewable seeds in `fuzz/seeds/<name>.json`, which the runner
 encodes for `Fuzz.str` at run time, and use the token lists in
 `fuzz/dictionaries/` to mutate towards real syntax. Seed strings are limited to
@@ -139,7 +108,7 @@ encodes for `Fuzz.str` at run time, and use the token lists in
 Raw targets also take seeds and a dictionary, written as plain text. Structured
 targets start from an empty corpus, because their bytes are not text.
 
-The three JSON targets divide the work this way:
+These JSON properties check whole documents. The stream targets also vary the record framing and chunk boundaries.
 
 * `json-raw` reads the bytes with the default, strict options. Besides the
   checks every raw target makes, `JsonValue.parser` must agree with
@@ -148,7 +117,7 @@ The three JSON targets divide the work this way:
   `{"k":x}` must give the wrapped value. Inputs starting with `0xFF` build
   limit boundaries, large objects with a repeated key, and unclosed nesting.
   It starts from `fuzz/seeds/json.json` with `fuzz/dictionaries/json.dict`.
-* `json-options` uses its first two bytes to choose a `JsonValue.Options`
+* `json-options` uses its first two bytes to choose a `JsonValue.Props`
   set, and checks that the options behave monotonically: adding a relaxation
   never rejects or changes a value that was accepted without it, and adding a
   check never accepts anything new. Its seeds in
@@ -183,51 +152,31 @@ section of the specification that settles them.
 
 == Run the property tests
 
-AsciiDoc adds `asciidoc-raw` for byte-input robustness and error locations,
-and `asciidoc-structured` for independently constructed block trees.
-Its broader oracle fixtures, generated corpus and mutation exploration are
-described in <<asciidoc>>. Inline source agreement alone does not establish
-agreement on Asciidoctor substitutions or rendered HTML.
-
-Run every target for a short, iteration-bounded smoke test. This is what the
-`fuzz` section of `blueprint run check` runs on a pull request; it builds shared executables with two compiler jobs, then runs each property in turn:
+The pull request check builds the suites with two compiler jobs and runs
+each property with `--runs 16`. To reproduce it or select one suite, run
 
 [source,bash]
 ----
-scripts/fuzz.roc smoke all
+blueprint run check -- fuzz
+blueprint run fuzz -- smoke Records
 ----
 
-Run one or more targets by name, and lower the iteration count for a quick
-check while you work:
-
-[source,bash]
-----
-scripts/fuzz.roc smoke csv --runs 200
-----
-
-The last lines of the output are the target's summary and its report:
-
-[source,text]
-----
-csv: passed; baseline not_checked; examples 0; exploration passed (attempted 200, accepted 200, rejected 0)
-Report: .roc-fuzz/reports/934809-521896414/report.json
-----
-
-Run a longer, time-bounded campaign on the target closest to your change. The
-scheduled `fuzz.yml` workflow runs a 600-second campaign for every target each
-night, on the latest Roc nightly:
+Smoke runs start with seed 1 and reuse the local corpus. A longer campaign
+runs for a time budget. For example, the following command explores generated
+Markdown inline trees for ten minutes.
 
 [source,bash]
 ----
-scripts/fuzz.roc campaign markdown-inline-ast --seconds 600
+blueprint run fuzz -- campaign markdown-inline-ast --seconds 600
 ----
+
+For AsciiDoc, `asciidoc-raw` checks arbitrary bytes and error locations.
+`asciidoc-structured` compares independently constructed block trees. See
+xref:asciidoc.adoc#asciidoc[Reading AsciiDoc] for comparisons with Asciidoctor.
 
 `--max-input-size`, `--timeout` and `--memory-limit` override a target's
 registered bounds, and `--no-build` reuses the family's verified binary from
 the last run. A family name such as `Records` selects all its properties.
-`--platform PATH` replaces the released roc-fuzz platform with a local entry
-point for upstream development; its sources and native host enter the build
-identity.
 
 The runner keeps everything under `.roc-parser-tmp/fuzz/`:
 
@@ -247,37 +196,25 @@ generated document and its expected value:
 +
 [source,bash]
 ----
-scripts/fuzz.roc show csv-roundtrip INPUT --no-build
+blueprint run fuzz -- show csv-roundtrip INPUT --no-build
 ----
 . Replay it to confirm that it still fails:
 +
 [source,bash]
 ----
-scripts/fuzz.roc replay csv-roundtrip INPUT --no-build
+blueprint run fuzz -- replay csv-roundtrip INPUT --no-build
 ----
 . Minimise it into a smaller input that fails the same way:
 +
 [source,bash]
 ----
-scripts/fuzz.roc minimize csv-roundtrip INPUT OUTPUT --no-build
+blueprint run fuzz -- minimize csv-roundtrip INPUT OUTPUT --no-build
 ----
 
-`INPUT` can be any file, including one from the corpus. Showing a corpus entry
-of the seeded `csv` target prints the string it decodes to:
-
-[source,bash]
-----
-scripts/fuzz.roc show csv .roc-parser-tmp/fuzz/corpus/csv/13d7ab0a19cc0856931196f0e8bac548e045234b --no-build
-----
-
-Output (the last line):
-
-[source,text]
-----
-"a"
-----
-
-Each command writes a report under a `.roc-fuzz/` directory, which Git ignores.
+Use any file as `INPUT`. For example, to inspect an existing CSV seed, pass
+a file from `.roc-parser-tmp/fuzz/corpus/csv/` to `blueprint run fuzz -- show csv`.
+Look for the report path printed by the runner under
+`.roc-parser-tmp/fuzz/runs/<target>/.roc-star/`.
 
 == Add a regression
 
@@ -294,52 +231,26 @@ Once you understand the minimised input:
   when exact reproduction of a historical failure matters.
 
 [#property-testing-fix-the-cause]
-== Fix the cause, do not gate it
+== Investigate a disagreement
 
-When a property fails, change the parser, not the test. Do not add a condition
-to a target that skips the failing shape, a known-gaps flag, or a baseline
-entry, to make CI green. A gate hides the bug from every later run, and the
-fuzzer will not tell you when it comes back.
-
-There are two legitimate exceptions, and both need a written reason:
-
-* the input is outside the subset the module documents as supported (for
-  example a DOCTYPE in XML, or multi-line flow collections in YAML); and
-* the oracle is wrong and the specification says so.
-
-Several gates that once existed were removed by fixing the parser, which is
-how the targets found the CSV final-record bug, the YAML block scalar
-chomping bugs and the quadratic Markdown inline cases.
+Check the parser, generator and oracle against the specification before
+changing a test. Preserve the failing input in the generator or as a small
+regression. Document the reason for any baseline exception, such as syntax
+outside the supported subset or a reference implementation that disagrees
+with the specification.
 
 == Run a conformance review
 
-Each format has a review script that runs a small probe app,
-`scripts/<format>/probe.roc`, which prints the parser's result as JSON, and
-compares it with the oracle. Install the pinned oracle into a virtual
-environment first:
+Use Python 3.13 for the pinned oracles. The runner creates a virtual
+environment in `.roc-parser-tmp/oracle-venv/` and installs the reviewed
+requirements. Run the fast comparisons, select a review, or include the
+robustness campaigns.
 
 [source,bash]
 ----
-python3 -m venv .venv
-.venv/bin/python -m pip install --no-deps -r scripts/yaml/requirements.txt
-----
-
-`scripts/http/`, `scripts/markdown/` and `scripts/yaml/` each have a
-`requirements.txt` with every dependency pinned, so `--no-deps` installs
-exactly the reviewed versions; CSV, XML and JSON use the Python standard
-library. Cross-language comparisons run locally. `blueprint run conformance`
-does all of this in one environment: with no arguments it runs the fast checks,
-and `all` adds the robustness campaigns:
-
-[source,bash]
-----
-.venv/bin/python scripts/review_yaml.py check --baseline scripts/yaml/known-failures.json
-.venv/bin/python scripts/review_yaml.py campaign --smoke
-python3 scripts/review_xml.py check --baseline scripts/xml/known-failures.json
-python3 scripts/review_json.py check --baseline scripts/json/known-failures.json
-python3 scripts/review_json.py campaign --smoke
-python3 scripts/review_csv.py
-.venv/bin/python scripts/review_http.py
+blueprint run conformance
+blueprint run conformance -- yaml markdown-inline
+blueprint run conformance -- all
 ----
 
 The `campaign` commands are robustness campaigns. `review_json.py campaign`
@@ -365,22 +276,21 @@ with `--corpus DIR`, a fuzz corpus. Its last line summarises the run:
 cases=2035 unexpected=0 known=0 fixed_known=0
 ----
 
-The Markdown reviews compare against the CommonMark spec examples and
-cmark-gfm:
+To compare generated Markdown against cmark-gfm, build the Text suite
+and use the interpreter from the conformance environment.
 
 [source,bash]
 ----
-.venv/bin/python -m pip install --no-deps -r scripts/markdown/requirements.txt
-.venv/bin/python scripts/review_markdown.py check
-.venv/bin/python scripts/review_markdown_blocks.py check --baseline scripts/markdown/blocks/known-failures.json
+blueprint run conformance -- markdown-inline
+blueprint run fuzz -- smoke markdown-inline-ast
+.roc-parser-tmp/oracle-venv/bin/python scripts/review_markdown.py generated .roc-parser-tmp/fuzz/bin/Text .roc-parser-tmp/fuzz/corpus/markdown-inline-ast
 ----
 
-Several scripts can also check a structured target's generator against the
-oracle, which is how a generator's own mistakes are caught: `review_xml.py
-corpus <target> <corpus>`, `review_json.py corpus <target> <corpus>`,
-`review_http.py --corpus DIR --fuzz-show BINARY --fuzz-target http-roundtrip`,
-`review_markdown.py generated BINARY CORPUS` and
-`review_markdown_blocks.py crosscheck BINARY CORPUS --fuzz-target markdown-blocks`.
+The comparison reads the Markdown string and parse mode from each input's
+JSON `show` output. For other formats, use `review_xml.py corpus`,
+`review_json.py corpus`, `review_http.py --corpus` or
+`review_markdown_blocks.py crosscheck`. Run the relevant script with
+`--help` for its arguments.
 
 == Known-failures baselines
 
@@ -403,16 +313,10 @@ parser; add an entry only for one of the reasons above. `review_yaml.py`,
 `--record-known-failures PATH`; review the diff entry by entry before you
 commit it.
 
-== OpenSSF Scorecard
-
-The OpenSSF Scorecard _Fuzzing_ check detects OSS-Fuzz, ClusterFuzzLite and a
-few language-specific frameworks, but not Roc targets. A low Fuzzing score is a
-detection gap, not evidence that these campaigns did not run.
-
 == Local web-markup campaigns
 
 The `html-raw`, `svg-raw`, `svg-path`, `mathml-raw`, `markup-source`, `markup-structured`,
-`markup-limits` and `markup-segments` targets exercise malformed input,
+`dom-construction`, `markup-limits` and `markup-segments` targets exercise malformed input,
 independently generated structure, source partitioning, bounds and typed holes.
 They are registered with `scheduled: False`. Run them locally using the commands
 in xref:markup.adoc#markup[Parse HTML, SVG and MathML]. Their seeds and dictionaries
@@ -434,8 +338,8 @@ encoding boundaries are independent fuzz choices.
 
 == Check diagnostic ownership
 
-Run `scripts/fuzz.roc smoke diagnostic-lifetimes` locally to check
-that native JSON, YAML and CSV diagnostic payloads survive after their input
+Run `blueprint run fuzz -- smoke diagnostic-lifetimes` locally to check
+that native JSON, YAML, QIF, OFX and CSV diagnostic payloads survive after their input
 is dropped without retaining unrelated source bytes. Two-byte seeds choose a
 failure kind and generated padding size; the property checks complete payload
 identity and retained allocation size. XML error lifetimes are also checked by

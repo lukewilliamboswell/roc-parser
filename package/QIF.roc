@@ -11,9 +11,13 @@ QIF := { events : List(QIF.Event) }.{
 	## Exact original-byte location of a record or diagnostic.
 	Location : { offset : U64, line : U64, column : U64 }
 
-	## A located syntax, encoding, limit or decoding failure.
+	## Record, line, context or field count subject to a reader limit.
 	Resource : [RecordBytes, LineBytes, ContextBytes, Fields]
+
+	## An invalid field, record, encoding, section transition or resource use.
 	Problem : [LimitExceeded({ resource : Resource, max : U64, observed : Diagnostic.Observed }), IncompleteInput, MissingRecordTerminator, UnsupportedSection(Str), DuplicateCoreField, MissingField(U8), InvalidDate({ value : Diagnostic.Excerpt, order : DateOrder }), InvalidAmount(Diagnostic.Excerpt), InvalidSplitAmount, MissingSplitCategory, InvalidHeader(Str), InvalidField(Field), UnrepresentableCharacter(TextEncoding), InvalidChunkSize, ContextMismatch({ expected : { section : Str, account : Str }, actual : { section : Str, account : Str } }), NulCharacter, HeaderBeforeTerminator, MissingSection, InvalidFieldCode(U8), InvalidEncoding({ encoding : TextEncoding, error : Streaming.EncodingError })]
+
+	## The QIF problem with its location and logical path when available.
 	Error : Diagnostic(Problem)
 
 	## Supported byte encodings. ASCII input is valid UTF-8.
@@ -342,7 +346,7 @@ typed_step = |state, bytes, end| {
 		Item(Header(header)) => Item(Header(header))
 		Item(Record(record)) if record.section == "Account" => Item(Account(record))
 		Item(Record(record)) if record.section == "Cat" or record.section == "Class" => Item(Context(record))
-		Item(Record(record)) => match QIF.decode(record, state.props) {
+		Item(Record(record)) => match QIF.decode(record, raw.state.props) {
 			Ok(value) => Item(Transaction(value))
 			Err(InvalidQif(error)) => RecordError(error)
 		}
@@ -432,7 +436,7 @@ step_with_decode = |initial, bytes, end, decode| {
 				return { state: terminal(state), consumed: $pos + consumed, outcome: Failed(located_problem(state, if (record_first) LimitExceeded({ resource: RecordBytes, max: props.max_record_bytes, observed: AtLeast(props.max_record_bytes + 1) }) else LimitExceeded({ resource: LineBytes, max: props.max_line_bytes, observed: AtLeast((props.max_line_bytes) + 1) }))) }
 			}
 			span = bytes.sublist({ start: $pos, len })
-			accumulated = if $line_bytes.is_empty() {
+			$line_bytes = if $line_bytes.is_empty() {
 				if end == More {
 					# Completed text can outlive this call too. Keep every streaming
 					# span independent of the caller's potentially large allocation.
@@ -451,12 +455,11 @@ step_with_decode = |initial, bytes, end, decode| {
 			$skip_lf = False
 			$pos = stop
 			if $pos == bytes.len() {
-				$line_bytes = accumulated
 				break
 			}
 			byte = bytes.get($pos) ?? 0
 			$pos = $pos + 1
-			additional = if (accumulated == ['^']) 0 else 1
+			additional = if ($line_bytes == ['^']) 0 else 1
 			$offset = $offset + 1
 			$record_bytes = $record_bytes + additional
 			if $record_bytes > props.max_record_bytes {
@@ -466,6 +469,7 @@ step_with_decode = |initial, bytes, end, decode| {
 			$line_number = $line_number + 1
 			$column = 1
 			$skip_lf = byte == '\r'
+			accumulated = $line_bytes
 			$line_bytes = []
 			origin = { offset: $line_start, line: $line_number - 1, column: 1 }
 			processed = process_line($line_state, accumulated, origin, props, decode)

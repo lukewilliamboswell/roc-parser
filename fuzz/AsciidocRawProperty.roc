@@ -1,4 +1,4 @@
-import fuzz.Fuzz
+import star.Fuzz
 import parser.AsciiDoc
 
 ## Arbitrary UTF-8 must return a tree or a located, explained error.

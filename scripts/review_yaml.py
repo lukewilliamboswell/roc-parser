@@ -21,14 +21,15 @@ import re
 import subprocess
 import sys
 import time
+import tempfile
 import warnings
 from typing import Any, Callable
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "scripts" / "yaml"
 DEFAULT_WORK = ROOT / ".roc-parser-tmp" / "yaml-review"
-FUZZ_URL = "https://github.com/lukewilliamboswell/roc-fuzz/releases/download/0.4.2/9weENCAXVZV14WFpwHqP3rpn46EDJWQQknSLpa1Hg5nL.tar.zst"
-FUZZ_SHA256 = "60d45f07a51515f2a49eadcf2163fb9c2801df5341c8b8685f81581010c7dd2c"
+FUZZ_URL = "https://github.com/lukewilliamboswell/roc-star/releases/download/0.10.0/HvZo5etN2kJru2755g1baLos2sRtLGWk4YAsX8k6Lokp.tar.zst"
+FUZZ_SHA256 = "bf21eefded900c498ec7f57747d5677945eb7962887f0917b776ed1a697fbb28"
 FATAL = {"crash", "timeout", "protocol_error", "invalid_diagnostic"}
 INT_RE = re.compile(r"[-+]?[0-9]+\Z")
 OCT_RE = re.compile(r"0o[0-7]+\Z")
@@ -289,7 +290,9 @@ def build(roc: str, parser_root: Path, output_dir: Path, fuzz: str | None = None
     if parser_root != ROOT:
         command.extend(["--replace-dep", str(ROOT / "package" / "main.roc"), str(parser_root / "package" / "main.roc")])
     if fuzz:
-        command.insert(2, "--fuzz")
+        command[2:2] = ["--fuzz", "--specialize=no"]
+    else:
+        command.insert(2, "--opt=dev")
     completed = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, check=False)
     (output_dir / ((fuzz or "probe") + "-build.log")).write_text(completed.stdout + completed.stderr)
     if completed.returncode:
@@ -486,7 +489,8 @@ def fuzz_run(binary: Path, seconds: float, seed: int, output_dir: Path, target: 
             raw = bytes([value, 0, 1, 2, 3])
             (corpus / hashlib.sha256(raw).hexdigest()).write_bytes(raw)
     limit = "--runs=2000" if smoke else "--time=" + str(max(1, int(seconds)))
-    command = [str(binary), f"--target={target}", "explore", str(corpus), "--report-dir=" + str(work / "evidence"), limit, "--seed=" + str(seed), "--max-input-size=4096", "--timeout=2", "--memory-limit=512", "--print-final-stats"]
+    evidence = tempfile.mkdtemp(prefix="evidence-", dir=work)
+    command = [str(binary), f"--target={target}", "explore", str(corpus), "--report-dir=" + evidence, limit, "--seed=" + str(seed), "--max-input-size=4096", "--timeout=2", "--memory-limit=512", "--print-final-stats"]
     if target == "yaml-raw":
         command.append("--dictionary=" + str(ROOT / "fuzz" / "dictionaries" / "yaml.dict"))
     start = time.monotonic()
@@ -500,7 +504,11 @@ def fuzz_run(binary: Path, seconds: float, seed: int, output_dir: Path, target: 
 
 
 def campaign(args, executable: Path) -> int:
-    raw = build(args.roc, args.parser_root, args.output_dir, "yaml-raw")
+    if args.parser_root == ROOT:
+        subprocess.run([str(ROOT / "scripts/fuzz.roc"), "build", "yaml-raw"], cwd=ROOT, check=True)
+        raw = ROOT / ".roc-parser-tmp/fuzz/bin/Text"
+    else:
+        raw = build(args.roc, args.parser_root, args.output_dir, "yaml-raw")
     if args.smoke:
         results = [fuzz_run(raw, 0, args.seed, args.output_dir, "yaml-raw", True)]
         write_json(args.output_dir / "campaign.json", {"metadata": metadata(args.roc, args.parser_root, executable), "fuzz": results})

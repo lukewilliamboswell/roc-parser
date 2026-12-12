@@ -1,43 +1,29 @@
 # Contributing to roc-parser
 
-Contributions are welcome through GitHub issues and pull requests. Keep changes
-focused, explain the user-visible effect, and add tests for changed parser
-behaviour. Open an issue first for a change to a public API or to the syntax a
-format accepts.
+Report bugs and discuss API or syntax changes in the
+[issue tracker](https://github.com/lukewilliamboswell/roc-parser/issues).
+Include the package version, `roc version` and the smallest failing input.
+Follow [SECURITY.md](SECURITY.md) for private vulnerability reports.
 
-The manual describes the whole process:
-
-- [Contributing](docs/contributing.adoc): development setup with the latest
-  Roc nightly and roc-blueprint, running the checks CI runs, the repository
-  policy, building the documentation, and the pull request checklist.
-- [Property tests and conformance reviews](docs/property-testing.adoc): the
-  fuzz targets, the reference implementations each format is compared with,
-  and how to reproduce a failure and add a regression.
-- [Add a format module](docs/adding-a-format.adoc): the steps for a new parser.
-- [Compiler, releases, settings and security reports](docs/maintaining.adoc):
-  for maintainers.
-
-Before you open a pull request, run what the `check` job of CI runs, with the
-latest Roc nightly on your `PATH` as `roc`:
+Follow the [development setup](docs/contributing.adoc) to install the CI
+compiler, Blueprint and Python. From the repository root, run the same checks
+as the pull request's `check` job.
 
 ```sh
 blueprint run check
 ```
 
-Compiler literal contracts and native fuzz builds run serially. Use
-`blueprint run literals -- --filter NAME` or `blueprint run fuzz -- smoke TARGET`
-to select the contracts relevant to a change.
+For a shorter iteration, select a section or property.
 
-`blueprint run check -- --list` names its sections, and
-`blueprint run check -- fuzz` runs one. Pull requests need passing CI and
-signed commits.
+```sh
+blueprint run check -- --list
+blueprint run check -- scripts package
+blueprint run fuzz -- smoke yaml-source
+```
 
-## License
+See [Property testing](docs/property-testing.adoc) to reproduce a failure,
+[Add a format](docs/adding-a-format.adoc) for a new parser and
+[Maintenance](docs/maintaining.adoc) for tooling and release instructions.
 
-By contributing, you agree that your contribution is licensed under the
-[Universal Permissive License v1.0](LICENSE).
-
-## Security reports
-
-Do not report suspected vulnerabilities in a public issue or pull request.
-Follow the private process in [SECURITY.md](SECURITY.md).
+Sign your commits and include tests and documentation for changed behaviour.
+Contributions use the [Universal Permissive License v1.0](LICENSE).

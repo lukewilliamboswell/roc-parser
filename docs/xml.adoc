@@ -11,18 +11,15 @@ endif::[]
 :idprefix: _
 :idseparator: _
 
-This chapter shows how to parse an XML document into a tree, find elements,
-attributes and text in it, and report malformed input with a line and column.
-It also shows how to read untrusted or very large documents, resolve
-namespaces, and write a document back out. It is for Roc programmers who have
-added `parser` to their app's dependencies and need data out of XML such as
-feeds, SVG files, office documents or configuration.
+Read a tree with `Xml.parse_str` or resolve element and attribute names
+with `Xml.Namespaced.parse_str`. For large documents, use xref:xml.adoc#xml-reader[the pull reader]
+over a string or xref:xml.adoc#xml-streaming[the chunk decoder] over chunks.
 
 The parser checks that a document is well-formed according to XML 1.0 and
 gives you the tree after the usual XML clean-up: references replaced by their
 text, line endings normalised, comments dropped. It does not validate against
 a schema or DTD, and it rejects documents that contain a `<!DOCTYPE>`; see
-<<xml-unsupported,what is not supported>> before using it on documents from
+xref:xml.adoc#xml-unsupported[what is not supported] before using it on documents from
 other tools.
 
 Every example on this page comes from
@@ -321,6 +318,10 @@ not allowed, a character XML 1.0 does not allow, or a prefix not bound where
 it is used, fails with `Unrenderable(diagnostic)`, including its typed `problem`
 and logical `path`.
 
+By default the writer preserves attribute order. To order attributes by local
+name, pass `attribute_order: SortedBy(|name| name.local)`. The writer compares
+UTF-8 bytes and preserves the order of attributes with equal keys.
+
 [source,roc]
 ----
 include::examples/xml-guide.roc[tag=render,indent=0]
@@ -361,25 +362,12 @@ link:{api}Xml[Xml.Namespaced] API references.
 [#xml-performance]
 == Performance
 
-`Xml.parse_str` builds the tree at about 120–135 MB/s on an Apple M2, and the
-rate stays flat from 4 KiB to 1 MiB documents: the parser is linear in the
-input size. On the generated documents that is about 2.2 times as fast as
-Go's `encoding/xml`, and 1.4–2 times slower than Rust's quick-xml and
-roxmltree. Character data and attribute values are found 16 bytes at a time
-with SIMD, the input is validated as UTF-8 once, and names, text and
-attribute values with nothing to unescape are slices of the input string,
-so they keep the input alive.
-Elements are parsed with an explicit stack, so 5,000 levels of nesting are
-safe, and duplicate-attribute checks are linear: an element with 5,000
-attributes parses 19 times faster than with the Rust libraries. Decoding text
-and attribute values is linear however they mix references, line endings and
-CDATA, and the `xml-ceilings` fuzz target holds every reading path to
-allocation ceilings linear in the document.
+Names, text and attributes that need no unescaping can share storage
+with the input string. Keeping even one such value can keep the document
+alive. Use xref:xml.adoc#xml-streaming[the chunk decoder] to process events without first holding the
+whole source.
 
-Reading every event with `Xml.reader` takes about 70% of the time
-`Xml.parse_str` takes to build the whole tree. `Xml.Namespaced.parse_str` builds its
-tree with `element_with` and runs at about 45% of `Xml.parse_str`'s speed on an
-OOXML-like document, since it splits and resolves every name and its names
-and nodes are larger; it holds about twice the memory. That is as fast as
-parsing with `Xml` and then resolving names over the tree, while checking
-every namespace rule and holding one tree instead of two. See <<performance>> for the measurements and caveats.
+Measure namespace resolution separately if you need expanded names.
+Include deeply nested elements, wide attribute lists and text split by
+references or CDATA. The `xml-ceilings` property checks allocation bounds.
+See xref:performance.adoc#performance[Performance] for interpreting memory and timing results.

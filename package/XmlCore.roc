@@ -1,3 +1,4 @@
+import InputCapacity
 import DiagnosticOwnership
 import Diagnostic
 import XmlTypes
@@ -265,7 +266,7 @@ XmlCore := {
 
 	## Declaration parsed so far; non-UTF-8 declarations are rejected.
 	decoder_declaration : Decoder -> Try(Declaration, [Missing])
-	decoder_declaration = |current| Box.unbox(Box.unbox(Streaming.internal_state(current).batch.decoder).declaration)
+	decoder_declaration = |current| Box.unbox(Streaming.internal_state(current).batch.decoder.declaration)
 
 	## An exact byte interval in XML source.
 	SourceSpan : { start : U64, end : U64 }
@@ -1017,7 +1018,8 @@ check_start = |limits, depth, elements, at| {
 # The children of every open element live in one flat `$nodes` list (each
 # `Open` frame remembers where its children start). It is a plain variable
 # that nothing else refers to, so appending updates it in place; an
-# element's children are copied out once, when its end tag is read.
+# element's children are copied out once, when its end tag is read. The
+# outermost element takes ownership of the list itself.
 build_element : Str, List(U8), Limits, Cursor, Str, List(XmlCore.Attribute) -> Try({ node : XmlCore.Node, cursor : Cursor }, ReadFailure)
 build_element = |src, bytes, limits, r, name, attributes| {
 	outer = r.open.drop_last(1)
@@ -1044,14 +1046,16 @@ build_element = |src, bytes, limits, r, name, attributes| {
 			TagAt(at) =>
 				if bytes.get(at + 1) == Ok('/') {
 					end_tag = read_end_tag(src, bytes, at, $range)?
-					node = Element({ name: $name, attributes: $attributes, children: copy_from($nodes, $first_child) })
 					match $open.last() {
 						Err(_) => {
+							children = InputCapacity.finish($nodes)
+							node = Element({ name: $name, attributes: $attributes, children })
 							closed = outer.is_empty()
 							return Ok({ node, cursor: { ..r, pos: end_tag.pos, open: outer, closed, start: no_start, at, elements: $elements } })
 						}
 
 						Ok(parent) => {
+							node = Element({ name: $name, attributes: $attributes, children: copy_from($nodes, $first_child) })
 							$open = $open.drop_last(1)
 							$nodes = truncate($nodes, $first_child).append(node)
 							$name = parent.name
@@ -1064,6 +1068,10 @@ build_element = |src, bytes, limits, r, name, attributes| {
 				} else {
 					check_start(limits, r.open.len() + $open.len(), $elements, at)?
 					tag = parse_start_tag(src, bytes, at, limits.attributes)?
+					if $open.is_empty() {
+						limit = $nodes.len().plus_saturated(limits.elements - $elements)
+						$nodes = InputCapacity.grow($nodes, $pos - r.pos, bytes.len() - r.pos, limit)
+					}
 					$elements = $elements + 1
 					$pos = tag.pos
 					if tag.empty {
@@ -1361,15 +1369,16 @@ build_with = |src, bytes, limits, r, context, first, on_start, on_text, on_end| 
 							Ok(tag) => tag
 							Err(failure) => return Unread(failure)
 						}
-					ended = on_end($context, $current, copy_from($nodes, $first_child))
-					$context = ended.context
 					match $frames.last() {
 						Err(_) => {
+							ended = on_end($context, $current, InputCapacity.finish($nodes))
 							closed = outer.is_empty()
-							return Built({ node: ended.node, context: $context, cursor: { ..r, pos: end_tag.pos, open: outer, closed, start: no_start, at, elements: $elements } })
+							return Built({ node: ended.node, context: ended.context, cursor: { ..r, pos: end_tag.pos, open: outer, closed, start: no_start, at, elements: $elements } })
 						}
 
 						Ok(parent) => {
+							ended = on_end($context, $current, copy_from($nodes, $first_child))
+							$context = ended.context
 							$frames = $frames.drop_last(1)
 							$nodes = truncate($nodes, $first_child).append(ended.node)
 							$current = parent.open
@@ -1393,6 +1402,10 @@ build_with = |src, bytes, limits, r, context, first, on_start, on_text, on_end| 
 							Ok(value) => value
 							Err(error) => return Rejected(error, at)
 						}
+					if $frames.is_empty() {
+						limit = $nodes.len().plus_saturated(limits.elements - $elements)
+						$nodes = InputCapacity.grow($nodes, $pos - r.pos, bytes.len() - r.pos, limit)
+					}
 					$elements = $elements + 1
 					$pos = tag.pos
 					if tag.empty {
@@ -2010,6 +2023,23 @@ expect root_of("<parent>\n    <child />\n</parent>") == Ok(example_element("pare
 
 # Siblings and nested children end up under the right parents.
 expect root_of("<a>1<b>2<c/>3</b>4<d><e>5</e></d>6</a>") == Ok(example_element("a", [], [Text("1"), example_element("b", [], [Text("2"), example_element("c", [], []), Text("3")]), Text("4"), example_element("d", [], [example_element("e", [], [Text("5")])]), Text("6")]))
+
+# A wide subtree must not leave its scratch capacity in the root.
+expect {
+	[63, 128, 513].all(
+		|size| {
+			items = Str.repeat("<i/>", size)
+			leaves = List.repeat(example_element("i", [], []), size)
+			root_of("<r>${items}</r>") == Ok(example_element("r", [], leaves))
+				and match root_of("<r>before<a>${items}</a>after</r>") {
+					Ok(Element(root)) =>
+						root.children == [Text("before"), example_element("a", [], leaves), Text("after")]
+							and root.children.capacity() < size
+					_ => False
+				}
+		},
+	)
+}
 
 # Elements can parse a diverse set of child nodes.
 expect {
@@ -3559,7 +3589,7 @@ chunk_owned_attributes = |attributes| {
 # attributes to transfer into resolved events without a second retained queue.
 ChunkDecoder := { batch : ChunkBatch }.{
 	metadata : ChunkDecoder -> XmlCore.Metadata
-	metadata = |current| { location: Text(current.batch.event_at), declaration: Box.unbox(Box.unbox(current.batch.decoder).declaration) }
+	metadata = |current| { location: Text(current.batch.event_at), declaration: Box.unbox(current.batch.decoder.declaration) }
 }
 
 NamespaceDecoderState := { value : ChunkState }.{
@@ -3581,17 +3611,17 @@ chunk_decoder_step = |current, bytes, end| {
 
 ChunkEvent : { event : XmlCore.Event, location : ChunkAt }
 
-ChunkBatch : { decoder : Box(ChunkState), events : List(ChunkEvent), index : U64, event_at : ChunkAt }
+ChunkBatch : { decoder : ChunkState, events : List(ChunkEvent), index : U64, event_at : ChunkAt }
 
 chunk_batch_initial : XmlCore.StreamProps -> ChunkBatch
-chunk_batch_initial = |props| { decoder: Box.box(chunk_initial(props)), events: [], index: 0, event_at: { offset: 0, line: 1, column: 1 } }
+chunk_batch_initial = |props| { decoder: chunk_initial(props), events: [], index: 0, event_at: { offset: 0, line: 1, column: 1 } }
 
 chunk_batch_step : ChunkBatch, List(U8), Streaming.InputEnd -> Streaming.Step(ChunkBatch, XmlCore.Event, XmlCore.StreamError)
 chunk_batch_step = |batch, bytes, end| {
-	decoded = Box.unbox(batch.decoder)
+	decoded = batch.decoder
 	if Box.unbox(decoded.props).namespaces {
 		next = chunk_step(decoded, bytes, end)
-		return { state: { ..batch, decoder: Box.box(next.state), event_at: next.state.event_at }, consumed: next.consumed, outcome: next.outcome }
+		return { state: { ..batch, decoder: next.state, event_at: next.state.event_at }, consumed: next.consumed, outcome: next.outcome }
 	}
 	if batch.index < batch.events.len() {
 		entry = batch.events.get(batch.index) ?? { event: Text(""), location: batch.event_at }
@@ -3604,10 +3634,10 @@ chunk_batch_step = |batch, bytes, end| {
 	filled = chunk_fill(decoded, bytes, $empty)
 	if !filled.events.is_empty() {
 		first = filled.events.first() ?? { event: Text(""), location: batch.event_at }
-		return { state: { decoder: Box.box(filled.state), events: filled.events, index: 1, event_at: first.location }, consumed: filled.consumed, outcome: Item(first.event) }
+		return { state: { decoder: filled.state, events: filled.events, index: 1, event_at: first.location }, consumed: filled.consumed, outcome: Item(first.event) }
 	}
 	next = chunk_step(filled.state, bytes, end)
-	{ state: { decoder: Box.box(next.state), events: filled.events, index: 0, event_at: next.state.event_at }, consumed: next.consumed, outcome: next.outcome }
+	{ state: { decoder: next.state, events: filled.events, index: 0, event_at: next.state.event_at }, consumed: next.consumed, outcome: next.outcome }
 }
 
 # Parse a small bounded event batch using scalar cursor fields, so common

@@ -12,22 +12,17 @@ endif::[]
 :idprefix: _
 :idseparator: _
 
-Roc gives you four ways to turn text into values, and roc-parser provides two
-of them. This chapter helps you pick one before you write any code. In short:
+Decide what you need to keep. If the input arrives in chunks, start with
+xref:streaming.adoc#streaming[streaming]. For complete input, choose the simplest representation that
+preserves what you need.
 
-. *Decode into your own type* when the input is a standard format and you
-  already know the shape you want. The record type is the specification, and
-  there is almost no code to write.
-. *Read a document tree* with one of roc-parser's format modules when you do
-  not know the shape in advance, or you need what a record would throw away.
-. *Build a parser with combinators* when the format is your own, or you need
-  control over exactly what is accepted and what the errors say.
-. *Use no parser at all* when a `Str` function does the job, or when the
-  input is too large or too hot for any of these.
+* Decode into a record when the fields and their types are known.
+* Read a tree when keys vary or the order of members matters.
+* Combine parsers when you control the grammar.
+* Split a string when a delimiter always means the same thing.
 
-The examples come from
-{src}/docs/examples/choosing-approaches.roc[choosing-approaches.roc];
-every `expect` in it passes.
+Try the examples in
+{src}/docs/examples/choosing-approaches.roc[choosing-approaches.roc].
 
 == Decode into your own type
 
@@ -51,13 +46,13 @@ is a top-level constant it is assembled at compile time.
 Choose this when:
 
 * the input is a format with a `parser_for` implementation, and
-* the mapping from the format to your type is the obvious one: object keys
+* the format maps directly to the type. Object keys
   are field names, arrays are lists, and so on.
 
 The builtin `Json` is such a format, for JSON whose shape you know in
 advance. For dynamic JSON, whose keys are not Roc identifiers or whose arrays
 mix shapes, or that must keep member order and every digit of its numbers,
-read a document tree with roc-parser's `JsonValue` instead (see <<json>>).
+read a document tree with roc-parser's `JsonValue` instead (see xref:json.adoc#json[JSON]).
 
 roc-parser's `CSV` and `Yaml` modules are formats for this mechanism.
 `CSV.decode_str` reads a file with a header row into a list of records, matching
@@ -100,13 +95,11 @@ Choose this when:
   the block structure of a Markdown document;
 * you want a precise error with a line and column from a parser that follows
   the format's specification, and you check the content yourself afterwards.
-  The format modules drop comments, so a tool that must preserve them needs a
-  parser of its own.
+  For tools that preserve comments, use the source tokens in
+  `RocSyntax` or `Yaml.tokenize_str`. A YAML value tree drops comments.
 
-The cost is code: you write the walk, and a missing or mistyped key is
-something you check, not something the type system checks for you. The
-format chapters (<<yaml>>, <<xml>>, <<json>>, <<markdown>> and <<http>>) show
-helper functions that keep the walk short.
+You must check missing and mistyped keys while walking a tree. The format
+chapters show the lookup methods for xref:yaml.adoc#yaml[YAML], xref:xml.adoc#xml[XML] and xref:json.adoc#json[JSON].
 
 == Build a parser with combinators
 
@@ -137,7 +130,7 @@ Combinators are also how you extend a format module. `CSV.record` and
 `CSV.field` are combinators, format modules provide `parser(props)` constructors to
 embed, and you can mix `Parser.Utf8` parsers into any parser of your own. A
 combinator parser's diagnostic preserves the furthest failure; text runners
-retain byte offset, line and column. <<combinator-primer>> teaches the method and <<custom-format>>
+retain byte offset, line and column. xref:combinator-primer.adoc#combinator-primer[Your first parser] teaches the method and xref:custom-format.adoc#custom-format[Parse a format of your own]
 applies it to a real format.
 
 == Process incremental input
@@ -146,13 +139,10 @@ When input is too large to retain or arrives over a connection, construct a
 format decoder and call `.read_iter(chunks)` or `.read_stream(source)`. CSV,
 QIF, OFX and JSON records produce values; XML and HTTP produce events. Consume
 the final `Finished` event to validate the end of input. Use `.collect` only
-when retaining all output is appropriate. See <<streaming>> for recovery and
+when retaining all output is appropriate. See xref:streaming.adoc#streaming[streaming] for recovery and
 resource limits.
 
 == Use no parser at all
-
-Parser combinators are not always the right tool, and roc-parser's own
-format modules show where the line falls.
 
 The input has no structure worth a grammar:: One separator, no quoting and
 no nesting is a job for `Str.split_on`, `Str.trim` and friends. A parser
@@ -163,21 +153,17 @@ would be longer and no clearer:
 include::examples/choosing-approaches.roc[tag=split,indent=0]
 ----
 
-The parser is on a hot path:: Each combinator adds a function call and an
-intermediate `Try`. That is cheap for configuration files and messages, but
-<<adding-a-format>> records that the CSV, XML, HTTP and Markdown modules
-moved their document-level parsing to byte scanners with an explicit stack,
-to stay linear and avoid deep recursion; the JSON module was written that way
-from the start. Do the same when profiling shows the parser matters.
-<<performance>> compares the built-in parsers with Go, Rust and Python
-libraries.
+The parser is on a hot path:: If profiling shows that parser calls or
+intermediate results dominate, scan runs of bytes directly. An explicit
+stack can handle nested structures without recursive calls. See
+xref:performance.adoc#performance[Performance] for the costs to measure.
 
 The grammar is ambiguous or left-recursive:: Combinators take the first
 alternative that succeeds and cannot handle a rule that starts with itself,
 such as `expr = expr "-" term`. A large grammar written for a parser
 generator, such as an existing yacc or ANTLR grammar, is often better served
 by a generator, which checks the grammar for conflicts before any input is
-read. <<background>> explains these limits.
+read. xref:background.adoc#background[Where the design comes from] explains these limits.
 
 == Decision table
 
@@ -204,9 +190,9 @@ read. <<background>> explains these limits.
 |No
 
 |Line and column in errors
-|Yes for `CSV` and `Yaml`
-|Yes
-|Text location with a byte offset
+|When the source position is available
+|Depends on the format
+|Text runners include byte offsets
 |No
 
 |Your own or a legacy format, a protocol or a small language
@@ -242,8 +228,6 @@ read. <<background>> explains these limits.
 
 == Decision flow
 
-The same choice as a sequence of questions:
-
 .Choosing how to read your input
 [mermaid]
 ....
@@ -259,6 +243,5 @@ flowchart TD
     Module -- no --> Combine["Build a parser<br/>with combinators"]
 ....
 
-The questions are ordered from least code to most. You can also combine
-answers: read a Markdown file as a tree, read its frontmatter as a YAML tree,
+You can combine approaches. Read a Markdown file as a tree, read its frontmatter as a YAML tree,
 and parse one custom field inside it with a combinator.

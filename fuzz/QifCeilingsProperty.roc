@@ -1,5 +1,6 @@
 import parser.Parser
-import fuzz.Fuzz
+import star.Fuzz
+import star.Star
 import parser.QIF
 
 ## Distinct chunks are generated inside the measurement; consumed values are discarded.
@@ -70,7 +71,7 @@ test! = |bytes| {
 	if bytes.get(1) == Ok(255) {
 		shape = (bytes.get(2) ?? 0) % 3
 		# Keep the executable decoder local across the retained-state measurement.
-		measurement = Fuzz.start_measure!("qif-pending-retention")
+		measurement = Star.start_measure!("qif-pending-retention")
 		decoder = retain_pending(shape)
 		stats = measurement.finish!()
 		if stats.exit_live_bytes > stats.entry_live_bytes + 4096 {
@@ -94,7 +95,7 @@ test! = |bytes| {
 		return Fuzz.keep
 	}
 	n = [1.U64, 32, 256, 2048].get((bytes.first() ?? 0).to_u64() % 4) ?? 1
-	measured = Fuzz.measure!("qif-stream", || drain(n))
+	measured = Star.measure!("qif-stream", || drain(n))
 	if measured.value != n {
 		crash "QIF stream lost generated records"
 	}

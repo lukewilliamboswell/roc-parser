@@ -1,3 +1,4 @@
+import LinearOrder
 import Parser
 import Diagnostic
 import MarkupCore
@@ -144,6 +145,9 @@ HtmlTree :: [].{
 			$state = { ..$state, mode: context_mode(context.name) }
 		}
 		var $reader = { bytes: source.to_utf8(), pos: 0, diagnostics: Tok.input_diagnostics_from_str(source, props.max_diagnostics) }
+		# Hand only this token's diagnostics to the tokenizer. Sharing the
+		# accumulated list with every token would copy all earlier warnings.
+		var $reader_diagnostics = []
 		var $done = False
 		var $source_regions = []
 		var $authored_tokens = []
@@ -157,13 +161,16 @@ HtmlTree :: [].{
 		while !$done {
 			mode = content_mode($state)
 			foreign = adjusted_namespace_class($state) != HtmlNamespace
+			previous_diagnostics = $reader.diagnostics.len()
+			limits : Tok.Limits
+			limits = { max_attributes: props.max_attributes, max_diagnostics: props.max_diagnostics - $reader_diagnostics.len() }
 			next = if props.strict_foreign_spelling {
-				Tok.next_with_source_names($reader, source, mode, foreign, { max_attributes: props.max_attributes, max_diagnostics: props.max_diagnostics })
+				Tok.next_with_source_names($reader, source, mode, foreign, limits)
 			} else {
 				raw_next = if mode == DataMixed and $reader.pos < $reader.bytes.len() and $reader.bytes.get($reader.pos) != Ok('<') {
-					Tok.next_with_source($reader, source, mode, foreign, { max_attributes: props.max_attributes, max_diagnostics: props.max_diagnostics })
+					Tok.next_with_source($reader, source, mode, foreign, limits)
 				} else {
-					Tok.next_with($reader, mode, foreign, { max_attributes: props.max_attributes, max_diagnostics: props.max_diagnostics })
+					Tok.next_with($reader, mode, foreign, limits)
 				}
 				{ token: raw_next.token, reader: raw_next.reader, limited: raw_next.limited, names: [] }
 			}
@@ -184,13 +191,16 @@ HtmlTree :: [].{
 			}
 			# DataMixed retains every literal NUL and reports UnexpectedNull for it.
 			# A successful character token with no new diagnostics has none.
-			no_nulls = mode == DataMixed and next.reader.diagnostics.len() == $reader.diagnostics.len() and (
+			no_nulls = mode == DataMixed and next.reader.diagnostics.len() == previous_diagnostics and (
 				match next.token.kind {
 					Characters(_) => True
 					_ => False
 				}
 			)
-			$reader = next.reader
+			for diagnostic in next.reader.diagnostics {
+				$reader_diagnostics = $reader_diagnostics.append(diagnostic)
+			}
+			$reader = { ..next.reader, diagnostics: [] }
 			$state = { ..$state, token_no_nulls: no_nulls }
 			match source_token(next.token, $reader.bytes) {
 				Ok(region) => {
@@ -263,7 +273,7 @@ HtmlTree :: [].{
 				at = Parser.Quotation.position(source, next.token.span.start)
 				return Err(InvalidMarkup(Diagnostic.{ problem: LimitExceeded({ resource: Nodes, max: props.max_nodes, observed: AtLeast(props.max_nodes + 1) }), location: LineColumn({ line: at.line, column: at.column }), path: [] }))
 			}
-			if $state.diagnostics_exceeded or $reader.diagnostics.len() + $state.diagnostics.len() > props.max_diagnostics {
+			if $state.diagnostics_exceeded or $reader_diagnostics.len() + $state.diagnostics.len() > props.max_diagnostics {
 				at = Parser.Quotation.position(source, next.token.span.start)
 				return Err(InvalidMarkup(Diagnostic.{ problem: LimitExceeded({ resource: Diagnostics, max: props.max_diagnostics, observed: AtLeast(props.max_diagnostics + 1) }), location: LineColumn({ line: at.line, column: at.column }), path: [] }))
 			}
@@ -287,24 +297,14 @@ HtmlTree :: [].{
 			$state = finish_node($state, id)
 		}
 		var $diagnostics = $state.diagnostics
-		for d in $reader.diagnostics {
+		for d in $reader_diagnostics {
 			if $diagnostics.len() < props.max_diagnostics {
 				$diagnostics = $diagnostics.append(Diagnostic.{ problem: HtmlSyntax(d.code), location: ByteOffset(d.offset), path: [] })
 			}
 		}
-		diagnostics = $diagnostics.map(
-			|d| {
-				match d.location {
-					ByteOffset(offset) => {
-						at = Parser.Quotation.position(source, offset)
-						{ ..d, location: Text({ offset, line: at.line, column: at.column }) }
-					}
-					_ => d
-				}
-			},
-		)
+		diagnostics = MarkupCore.locate_diagnostics(source.to_utf8(), $diagnostics, WithOffset)
 		if props.exact_structure {
-			exact_structure(source, fragment, $state, $authored_tokens, $reader.diagnostics, $authored_repairs, $authored_creation)?
+			exact_structure(source, fragment, $state, $authored_tokens, $reader_diagnostics, $authored_repairs, $authored_creation)?
 		}
 		if props.recovery == Strict and !diagnostics.is_empty() {
 			return Err(InvalidMarkup(diagnostics.first() ?? Diagnostic.{ problem: HtmlSyntax(InvalidHtml), location: LineColumn({ line: 1, column: 1 }), path: [] }))
@@ -396,6 +396,11 @@ direct_fragment_placed = |source, namespace, props, boundaries| {
 		$placements = record_boundaries(boundaries, $placements, next.token.span.start, placement_parent)
 		match source_token(next.token, $reader.bytes) {
 			Ok(region) => {
+				if $regions.len() == 128 {
+					reserved = MarkupCore.reserve_tree($nodes, $regions, $reader.bytes, region.span.start, props.max_nodes)
+					$nodes = reserved.nodes
+					$regions = reserved.tokens
+				}
 				$regions = $regions.append(region)
 			}
 			Err(_) => {}
@@ -497,7 +502,7 @@ direct_fragment_placed = |source, namespace, props, boundaries| {
 				# This accepted grammar already proves exact authored structure:
 				# explicit balanced ends, no repairs, and no dropped attributes.
 				# It contains no selectedcontent/template projection candidates.
-				return Ok({ parsed: { source: MarkupCore.Source.{ bytes: source.to_utf8(), tokens: $regions }, tree: { nodes: $nodes, roots }, diagnostics: [] }, parents: $placements.parents })
+				return Ok({ parsed: MarkupCore.direct_result(source.to_utf8(), $regions, $nodes, roots), parents: $placements.parents })
 			}
 			_ => return Err(Replay)
 		}
@@ -594,6 +599,11 @@ direct_document_placed = |source, namespace, props, boundaries| {
 		$placements = record_boundaries(boundaries, $placements, next.token.span.start, placement_parent)
 		match source_token(next.token, $reader.bytes) {
 			Ok(region) => {
+				if $regions.len() == 128 {
+					reserved = MarkupCore.reserve_tree($nodes, $regions, $reader.bytes, region.span.start, props.max_nodes)
+					$nodes = reserved.nodes
+					$regions = reserved.tokens
+				}
 				$regions = $regions.append(region)
 			}
 			Err(_) => {}
@@ -819,7 +829,7 @@ direct_document_placed = |source, namespace, props, boundaries| {
 					if $nodes.len() > props.max_nodes {
 						return Err(Replay)
 					}
-					return Ok({ parsed: { source: MarkupCore.Source.{ bytes: source.to_utf8(), tokens: $regions }, tree: { nodes: $nodes, roots: $roots }, diagnostics: [] }, parents: $placements.parents })
+					return Ok({ parsed: MarkupCore.direct_result(source.to_utf8(), $regions, $nodes, $roots), parents: $placements.parents })
 				}
 				_ => return Err(Replay)
 			}
@@ -850,10 +860,17 @@ direct_document_finish = |nodes, id, end| {
 
 # Move the parent out before growing its children, just as edit_node does.
 direct_append : List(MarkupCore.Node), U64, MarkupCore.Node -> List(MarkupCore.Node)
-direct_append = |nodes, parent, node| {
+direct_append = |nodes, parent, node| insert_child(nodes, parent, node, Err(Missing))
+
+insert_child : List(MarkupCore.Node), U64, MarkupCore.Node, Try(U64, [Missing]) -> List(MarkupCore.Node)
+insert_child = |nodes, parent, node, before| {
 	id = nodes.len()
 	moved = nodes.replace(parent, empty_node) ?? { list: [], prev: empty_node }
-	parent_node = { ..moved.prev, children: moved.prev.children.append(id) }
+	children = match before {
+		Ok(at) => moved.prev.children.insert(at, id) ?? []
+		Err(_) => moved.prev.children.append(id)
+	}
+	parent_node = { ..moved.prev, children }
 	(moved.list.set(parent, parent_node) ?? []).append(node)
 }
 
@@ -951,15 +968,7 @@ exact_structure = |source, fragment, state, tokens, lexical, repairs, creation| 
 			_ => {}
 		}
 	}
-	texts = $texts.sort_with(
-		|a, b| if a.span.start < b.span.start {
-			Before
-		} else if a.span.start > b.span.start {
-			After
-		} else {
-			Same
-		},
-	)
+	texts = LinearOrder.by_key($texts, |item| item.span.start)
 	var $text_at = 0
 	var $stack = []
 	var $skip_lf = False
@@ -1238,23 +1247,10 @@ append_node = |s, node| {
 		_ => 0
 	}
 	parents = s.parents.append({ parent: $parent, namespace: kind_namespace(node.kind) })
-	next = { ..s, nodes: s.nodes.append(node), parents, work: s.work + 1, element_count: s.element_count + added_element }
+	next = { ..s, parents, work: s.work + 1, element_count: s.element_count + added_element }
 	match $parent {
-		Ok(parent) => {
-			before = $before
-			edit_node(
-				next,
-				parent,
-				|previous| {
-					children = match before {
-						Ok(at) => previous.children.insert(at, index) ?? []
-						Err(_) => previous.children.append(index)
-					}
-					{ ..previous, children }
-				},
-			)
-		}
-		Err(_) => { ..next, roots: next.roots.append(index) }
+		Ok(parent) => { ..next, nodes: insert_child(next.nodes, parent, node, $before) }
+		Err(_) => { ..next, nodes: next.nodes.append(node), roots: next.roots.append(index) }
 	}
 }
 
@@ -2295,8 +2291,8 @@ body = |state, token| {
 				if name == "image" {
 					$s = problem($s, ImageStartTag, token.span.start)
 				}
-				adjusted = if (name == "image") { ..tag, name: "img" } else tag
-				$s = insert_tag($s, adjusted, MarkupCore.html_namespace, token.span, False)
+				void_tag = if (name == "image") { ..tag, name: "img" } else tag
+				$s = insert_tag($s, void_tag, MarkupCore.html_namespace, token.span, False)
 				if name == "hr" and HtmlContextRules.closes_p(name) and in_scope($s, "p", ButtonScope) {
 					$s = close_p($s)
 				}
@@ -3220,15 +3216,15 @@ special = HtmlContextRules.html_special
 
 expect {
 	parsed = HtmlTree.parse("<!doctype html><p>a<div>b</div>", False, {}, {})?
-	names(parsed.tree) == ["html", "head", "body", "p", "div"] and texts(parsed.tree) == ["a", "b"]
+	test_names(parsed.tree) == ["html", "head", "body", "p", "div"] and test_texts(parsed.tree) == ["a", "b"]
 }
 expect {
 	parsed = HtmlTree.parse("<ul><li>a<li>b</ul>", True, {}, {})?
-	names(parsed.tree) == ["html", "ul", "li", "li"] and parsed.diagnostics.is_empty()
+	test_names(parsed.tree) == ["html", "ul", "li", "li"] and parsed.diagnostics.is_empty()
 }
 expect {
 	parsed = HtmlTree.parse("<table><tr><td>a<td>b</table>", True, {}, {})?
-	names(parsed.tree) == ["html", "table", "tbody", "tr", "td", "td"]
+	test_names(parsed.tree) == ["html", "table", "tbody", "tr", "td", "td"]
 }
 expect {
 	parsed = HtmlTree.parse("<table>outside<tr><td>cell</td></tr></table>", True, {}, { recovery: Browser })?
@@ -3258,21 +3254,21 @@ expect {
 }
 expect {
 	parsed = HtmlTree.parse("<textarea>\n&lt;b&gt;</textarea><script>if (a < b) x='&amp;'</script>", True, {}, {})?
-	texts(parsed.tree) == ["<b>", "if (a < b) x='&amp;'"]
+	test_texts(parsed.tree) == ["<b>", "if (a < b) x='&amp;'"]
 }
 expect {
 	parsed = HtmlTree.parse("<b><i>x</b>y</i>", True, {}, { recovery: Browser })?
-	names(parsed.tree) == ["html", "b", "i", "i"] and texts(parsed.tree) == ["x", "y"] and !parsed.diagnostics.is_empty()
+	test_names(parsed.tree) == ["html", "b", "i", "i"] and test_texts(parsed.tree) == ["x", "y"] and !parsed.diagnostics.is_empty()
 }
 expect {
 	parsed = HtmlTree.parse("<template><table><tr><td>x</td></tr></table></template>", True, {}, {})?
-	names(parsed.tree) == ["html", "template", "table", "tbody", "tr", "td"]
+	test_names(parsed.tree) == ["html", "template", "table", "tbody", "tr", "td"]
 }
 expect HtmlTree.parse("<div/>", True, {}, {}).is_err()
 expect HtmlTree.parse("<div><span>x</span></div>", True, {}, { max_depth: 1 }).is_err()
 expect HtmlTree.parse("abc", True, {}, { max_source_bytes: 2 }).is_err()
 
-names = |tree| tree.nodes.keep_if(
+test_names = |tree| tree.nodes.keep_if(
 	|n| match n.kind {
 		Element(_) => True
 		_ => False
@@ -3284,7 +3280,7 @@ names = |tree| tree.nodes.keep_if(
 	},
 )
 
-texts = |tree| tree.nodes.keep_if(
+test_texts = |tree| tree.nodes.keep_if(
 	|n| match n.kind {
 		Text(_) => True
 		_ => False
@@ -3300,11 +3296,11 @@ expect HtmlTree.parse("<span/>x", True, {}, { max_diagnostics: 0 }).is_err()
 expect HtmlTree.parse("<div>\n<span>x</span></div>", True, {}, { max_depth: 1 }).map_err(|InvalidMarkup(e)| ((Diagnostic.line_column(e.location) ?? { line: 1, column: 1 }).line, (Diagnostic.line_column(e.location) ?? { line: 1, column: 1 }).column)) == Err((2, 1))
 expect {
 	p = HtmlTree.parse("a\u(0)b", True, {}, { recovery: Browser })?
-	texts(p.tree) == ["ab"] and !p.diagnostics.is_empty()
+	test_texts(p.tree) == ["ab"] and !p.diagnostics.is_empty()
 }
 expect {
 	p = HtmlTree.parse("<svg>a\u(0)b</svg>", True, {}, { recovery: Browser })?
-	texts(p.tree) == ["a\u(FFFD)b"]
+	test_texts(p.tree) == ["a\u(FFFD)b"]
 }
 expect HtmlTree.parse("<!--x--><!--y-->", True, {}, { max_nodes: 2 }).is_err()
 
@@ -3391,7 +3387,7 @@ expect {
 }
 expect {
 	p = HtmlTree.parse("<!doctype html><html></p><!--foo-->", False, {}, { recovery: Browser })?
-	names(p.tree) == ["html", "head", "body"]
+	test_names(p.tree) == ["html", "head", "body"]
 }
 expect {
 	p = HtmlTree.parse("<!doctype html><div></body><!--foo-->", False, {}, { recovery: Browser })?
@@ -3414,7 +3410,7 @@ special_at = |s, id| HtmlContextRules.special(namespace_class_at(s, id), name_at
 
 expect {
 	p = HtmlTree.parse("<select><div><i></div><option>option", True, {}, { recovery: Browser })?
-	names(p.tree).contains("div") and names(p.tree).contains("i")
+	test_names(p.tree).contains("div") and test_names(p.tree).contains("i")
 }
 expect {
 	p = HtmlTree.parse("<p><math><mi><p><h1>", True, {}, { recovery: Browser })?
@@ -3434,7 +3430,7 @@ expect {
 
 expect {
 	p = HtmlTree.parse("<table><script>foo</script><tr><td>x</table>", True, {}, {})?
-	texts(p.tree) == ["foo", "x"] and p.tree.roots.len() == 1
+	test_texts(p.tree) == ["foo", "x"] and p.tree.roots.len() == 1
 }
 expect HtmlTree.parse("<script/>", True, {}, {}).is_err()
 expect HtmlTree.parse("<table><script>foo", True, {}, { recovery: Browser }).is_ok()
@@ -3460,7 +3456,7 @@ expect {
 }
 expect {
 	p = HtmlTree.parse("<body><template><tr></tr><tbody><tr></tr></template>", False, {}, { recovery: Browser })?
-	names(p.tree).contains("template")
+	test_names(p.tree).contains("template")
 }
 
 expect {
@@ -3543,11 +3539,11 @@ expect {
 }
 expect {
 	p = HtmlTree.parse("<html a=b><template><col></col><html b=c><col></col></template>", False, {}, { recovery: Browser })?
-	p.tree.roots.len() == 1 and names(p.tree).contains("body")
+	p.tree.roots.len() == 1 and test_names(p.tree).contains("body")
 }
 expect {
 	p = HtmlTree.parse("<form><form>", True, { name: "template" }, { recovery: Browser })?
-	names(p.tree) == ["html", "form", "form"]
+	test_names(p.tree) == ["html", "form", "form"]
 }
 
 source_token : Tok.Token, List(U8) -> Try(MarkupCore.Token, [Empty])
@@ -3575,7 +3571,7 @@ expect HtmlTree.parse("", True, {}, { max_depth: 0, max_elements: 0 }).is_ok()
 expect HtmlTree.parse("<div/>", True, {}, { recovery: Browser, max_depth: 0 }).is_err()
 expect {
 	p = HtmlTree.parse("<head></head><template>Foo</template>", False, {}, { recovery: Browser })?
-	names(p.tree) == ["html", "head", "template", "body"]
+	test_names(p.tree) == ["html", "head", "template", "body"]
 }
 expect {
 	p = HtmlTree.parse("<div><svg><path><foreignObject><math></div>a", True, {}, { recovery: Browser })?
@@ -3932,6 +3928,16 @@ expect {
 }
 expect HtmlTree.parse("<p>a\nb\u(0)c</p>", True, {}, { recovery: Browser, max_diagnostics: 0 }) == Err(InvalidMarkup(Diagnostic.{ problem: LimitExceeded({ resource: Diagnostics, max: 0, observed: AtLeast(0 + 1) }), location: LineColumn({ line: 2, column: 2 }), path: [] }))
 
+# Token diagnostics accumulate across token boundaries. The first excess
+# warning must still point to its exact byte column after a CRLF.
+expect {
+	source = Str.repeat("<br>\u(0)\r\n", 32)
+	within = HtmlTree.parse(source, True, {}, { recovery: Browser, max_diagnostics: 32 })?
+	excess = HtmlTree.parse(source, True, {}, { recovery: Browser, max_diagnostics: 31 })
+	want = List.from_iter((0.U64).to(31)).map(|i| Diagnostic.{ problem: HtmlSyntax(UnexpectedNull), location: Text({ offset: 7 * i + 4, line: i + 1, column: 5 }), path: [] })
+	within.diagnostics == want and excess == Err(InvalidMarkup(Diagnostic.{ problem: LimitExceeded({ resource: Diagnostics, max: 31, observed: AtLeast(32) }), location: LineColumn({ line: 32, column: 5 }), path: [] }))
+}
+
 # Exact authored structure is separate from WHATWG recovery and precedes
 # selectedcontent projection. The default browser tree remains unchanged.
 expect {
@@ -4197,4 +4203,14 @@ expect {
 	source = "<b><i>x</b>y</i>"
 	placed = HtmlTree.parse_general_placed(source, True, {}, { recovery: Browser }, ["<b><i>x".count_utf8_bytes(), "<b><i>x</b>".count_utf8_bytes(), "<b><i>x</b>y".count_utf8_bytes()])?
 	Ok(placed.parsed) == HtmlTree.parse_general(source, True, {}, { recovery: Browser }) and placement_names(placed) == ["i", "", "i"] and !placed.parsed.diagnostics.is_empty()
+}
+
+# Tag-like text in a late attribute must not change the tree or keep a
+# speculative allocation proportional to the contents of that attribute.
+expect {
+	source = "${Str.repeat("<p>x</p>", 48)}<p title='${Str.repeat("<b>x</b>", 1024)}'>y</p>"
+	parsed = direct_fragment(source, MarkupCore.html_namespace, {})?
+	Ok(parsed) == HtmlTree.parse_general(source, True, {}, {})
+		and parsed.tree.nodes.capacity() < 2 * parsed.tree.nodes.len()
+		and parsed.source.tokens.capacity() < 2 * parsed.source.tokens.len()
 }

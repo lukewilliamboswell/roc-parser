@@ -28,43 +28,57 @@ drawing =
 
 # end::literals[]
 
-# This independent consumer could instead contain DOM commands or signal reads.
-ConsumerNode := [Element({ namespace : Str, local : Str, attributes : List({ local : Str, value : Str }), children : List(ConsumerNode) }), Text(Str)]
+# The consumer stores resolved names and bound text separately.
+ConsumerNode := [
+	Element(
+		{
+			namespace : Str,
+			local : Str,
+			attributes : List({ local : Str, value : Str }),
+			children : List(ConsumerNode),
+		},
+	),
+	Text(Str),
+]
 
 # tag::lower[]
-lower : Markup.Tree, U64, Markup.Template.Bound(Str) -> ConsumerNode
-lower = |tree, index, bound| {
-	bindings = bound.metadata()
-	plan = bindings.plan.metadata()
-	node = tree.nodes.get(index) ?? { kind: Text(""), attributes: [], children: [], origin: Implied(0) }
+Target : [TextSlot({ node : U64 }), AttributeSlot({ node : U64, attribute : U64 })]
+
+Drawing : { tree : Markup.Tree, replacements : Dict(Target, Str) }
+
+resolve : Markup.Template.Bound(Str) -> Drawing
+resolve = |bound| {
+	plan = bound.metadata().plan.metadata()
+	var $replacements = Dict.empty()
+	for slot in plan.slots {
+		value = bound.binding(slot.index) ?? crash "resolve: missing value in a checked template"
+		$replacements = $replacements.insert(slot.target, value)
+	}
+	{ tree: plan.parsed.tree, replacements: $replacements }
+}
+
+lower : Drawing, U64 -> ConsumerNode
+lower = |drawing_data, index| {
+	node = drawing_data.tree.nodes.get(index) ?? crash "lower: invalid node index in a checked template"
 	match node.kind {
-		Text(text) => {
-			slot = plan.slots.find_first(|s| s.target == TextSlot({ node: index }))
-			Text(
-				match slot {
-					Ok(s) => bindings.values.get(s.index) ?? ""
-					Err(_) => text
-				},
-			)
-		}
+		Text(text) => Text(drawing_data.replacements.get(TextSlot({ node: index })) ?? text)
 		Element(name) => {
 			attrs = node.attributes.map_with_index(
 				|attr, attribute| {
-					slot = plan.slots.find_first(|s| s.target == AttributeSlot({ node: index, attribute }))
-					{
-						local: attr.name.local,
-						value: match slot {
-							Ok(s) => bindings.values.get(s.index) ?? ""
-							Err(_) => attr.value
-						},
-					}
+					target = AttributeSlot({ node: index, attribute })
+					{ local: attr.name.local, value: drawing_data.replacements.get(target) ?? attr.value }
 				},
 			)
 			namespace = match name.namespace {
 				Uri(uri) => uri
 				NoNamespace => ""
 			}
-			Element({ namespace, local: name.local, attributes: attrs, children: node.children.map(|child| lower(tree, child, bound)) })
+			Element({
+				namespace,
+				local: name.local,
+				attributes: attrs,
+				children: node.children.map(|child| lower(drawing_data, child)),
+			})
 		}
 		_ => Text("")
 	}
@@ -72,35 +86,45 @@ lower = |tree, index, bound| {
 
 # end::lower[]
 
-text_content : ConsumerNode -> Str
-text_content = |node| match node {
-	Text(value) => value
-	Element(e) => Str.join_with(e.children.map(text_content), "")
-}
-
-element_info = |node| match node {
-	Element(element) => element
-	Text(_) => { namespace: "", local: "", attributes: [], children: [] }
+text_parts : ConsumerNode, List(Str) -> List(Str)
+text_parts = |node, pieces| match node {
+	Text(value) => pieces.append(value)
+	Element(element) => element.children.fold(pieces, |acc, child| text_parts(child, acc))
 }
 
 main! = |_args| {
-	tree = drawing.bound.metadata().plan.metadata().parsed.tree
-	root = tree.roots.first() ?? 0
-	consumer = lower(tree, root, drawing.bound)
-	svg = element_info(consumer)
+	data = resolve(drawing.bound)
+	consumer = lower(data, data.tree.roots.first()?)
+	svg = match consumer {
+		Element(root) => root
+		Text(_) => return Err(ExpectedSvg)
+	}
 	Stdout.line!("SVG: ${svg.local} in ${svg.namespace}")?
-	circle = svg.children.find_first(|n| element_info(n).local == "circle") ?? Text("")
-	circle_info = element_info(circle)
-	cx_attr = circle_info.attributes.find_first(|a| a.local == "cx") ?? { local: "", value: "" }
+	circle = svg.children.find_first(
+		|node| match node {
+			Element({ local: "circle", .. }) => True
+			_ => False
+		},
+	)?
+	circle_info = match circle {
+		Element(element) => element
+		Text(_) => crash "main!: circle lookup returned text"
+	}
+	cx_attr = circle_info.attributes.find_first(|a| a.local == "cx")?
 	Stdout.line!("Bound cx: ${cx_attr.value}")?
-	Stdout.line!("Caption: ${text_content(consumer).trim()}")?
+	Stdout.line!("Caption: ${Str.join_with(text_parts(consumer, []), "").trim()}")?
 	Stdout.line!("MathML fraction: ${Str.inspect(fraction.single_element().is_ok())}")?
 	Stdout.line!("HTML panel: ${Str.inspect(panel.single_element().is_ok())}")?
 	Ok({})
 }
 
+## Values preserve the order and spelling of the two interpolations.
 expect drawing.bound.metadata().values == ["42", "<path/> stays text"]
-expect drawing.bound.metadata().plan.metadata().slots.len() == 2
+
+## The attribute and text substitutions target distinct positions.
+expect resolve(drawing.bound).replacements.len() == 2
+
+## Parsing preserves the exact bytes of the source fragment.
 expect {
 	original = "<path pathLength='2'/>\r\n"
 	Svg.parse_fragment(original, {})?.parsed.source.bytes == original.to_utf8()

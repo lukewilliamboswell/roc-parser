@@ -11,11 +11,9 @@ endif::[]
 :idprefix: _
 :idseparator: _
 
-This chapter shows how to turn comma-separated text into Roc values: as
-records chosen by the type you ask for, as tuples when the file has no
-header, as text or raw fields, and with hand-built record parsers when a column needs
-custom handling. It also shows how to tell the user which row was wrong. It
-is for Roc programmers who have added `parser` to their app's dependencies.
+Use `CSV.decode_str` for records with named columns. For positional data,
+choose a tuple or build a row parser with `CSV.field`. To keep each cell's
+text or bytes, use `CSV.parse_string_records` or `CSV.parse_str`.
 
 Every example on this page comes from
 link:{src}/docs/examples/csv-guide.roc[`docs/examples/csv-guide.roc`], which
@@ -383,7 +381,7 @@ consumption comparisons. `bench/roc/csv-file-stream.roc` reads a real file or
 stdin without preloading it and reports record count, content checksum, first-item
 latency and elapsed time including reads. Use that driver for source-retention
 measurements; parse-only benchmarks intentionally keep their input in memory.
-See <<benchmarks>> and <<performance>> for build modes, receipts and comparison
+See xref:benchmarks.adoc#benchmarks[Benchmarks] and xref:performance.adoc#performance[Performance] for build modes, receipts and comparison
 requirements.
 
-The conformance review uses the shared <<correctness-oracle-cache,correctness oracle cache>>.
+The conformance review uses the shared xref:streaming.adoc#correctness-oracle-cache[correctness oracle cache].

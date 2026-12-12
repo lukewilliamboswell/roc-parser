@@ -1,5 +1,5 @@
 import parser.Parser
-import fuzz.Fuzz
+import star.Fuzz
 import parser.Xml
 
 ## Xml.Namespaced on arbitrary UTF-8:

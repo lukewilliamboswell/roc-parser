@@ -1,4 +1,4 @@
-import fuzz.Fuzz
+import star.Fuzz
 import parser.RocSyntax
 
 ## In a complete parse every node covers whole tokens, keeps its delimiters

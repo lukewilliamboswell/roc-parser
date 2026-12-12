@@ -1,4 +1,4 @@
-import fuzz.Fuzz
+import star.Fuzz
 import parser.Yaml
 
 test : Str -> Fuzz.Outcome

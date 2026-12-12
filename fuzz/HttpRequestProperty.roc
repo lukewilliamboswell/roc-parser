@@ -1,11 +1,10 @@
-import fuzz.Fuzz
+import star.Fuzz
 import HttpCheck
 
 ## Arbitrary text must parse or fail cleanly as a request, and every parsed
 ## request must satisfy the invariants in fuzz/HttpCheck.roc (prefix
 ## consumption, field syntax, canonical re-serialization, pipelining and
-## truncation). Uses Fuzz.str, encoded identically in roc-fuzz 0.3.0 and
-## 0.4.2, so the reviewed seeds in fuzz/seeds/http-request.json still apply.
+## truncation).
 test : Str -> Fuzz.Outcome
 test = |input| {
 	HttpCheck.check_request(input.to_utf8())

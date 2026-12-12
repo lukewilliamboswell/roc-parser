@@ -1,8 +1,8 @@
 app [target] {
-	fuzz: platform "https://github.com/lukewilliamboswell/roc-fuzz/releases/download/0.7.0/HBigHQhVZWEF2EkLxpYK35u8P6UNsAmPYxpNFTxXK1Br.tar.zst",
 	parser: "../package/main.roc",
+	star: platform "https://github.com/lukewilliamboswell/roc-star/releases/download/0.10.0/HvZo5etN2kJru2755g1baLos2sRtLGWk4YAsX8k6Lokp.tar.zst",
 }
-import fuzz.Fuzz
+import star.Star
 import OfxRawProperty
 import OfxStreamProperty
 import OfxRoundtripProperty
@@ -22,7 +22,7 @@ import CsvDecodeProperty
 import CsvStreamRawProperty
 import CsvStreamCeilingsProperty
 
-target = Fuzz.suite([
+target = Star.suite([
 	OfxRawProperty.target,
 	OfxStreamProperty.target,
 	OfxRoundtripProperty.target,

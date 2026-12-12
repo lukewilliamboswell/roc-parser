@@ -1,4 +1,4 @@
-import fuzz.Fuzz
+import star.Fuzz
 import parser.Parser
 
 ## Utf8 primitive properties over arbitrary (often invalid) UTF-8:

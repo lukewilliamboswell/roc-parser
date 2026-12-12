@@ -52,7 +52,10 @@ load : Str -> Try({ user_id : U64 }, [InvalidYaml(Yaml.Error)])
 load = |text| Yaml.decode_str(text, { keys: KebabCase, unknown_keys: Reject })
 
 # end::strict[]
-expect load("user-id: 7\n") == Ok({ user_id: 7 })
+## Map a kebab-case key to a record field.
+expect load("user-id: 7\n")? == { user_id: 7 }
+
+## Reject unknown keys when configured.
 expect load("user-id: 7\nuser-name: ada\n").is_err()
 
 # tag::tree[]

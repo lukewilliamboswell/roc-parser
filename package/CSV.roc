@@ -289,6 +289,8 @@ CSV := { records : List(CSV.Record) }.{
 
 	## Parse a complete CSV document and retain its raw records.
 	Props := { header : HeaderMode ?? Absent, validation : [SyntaxOnly, Checked(Lints)] ?? SyntaxOnly }
+
+	## Read UTF-8 text as records. By default the first record is data.
 	parse_str : Str, Props -> Try(CSV, [InvalidCsv(Error)])
 	parse_str = |source, props| CSV.parse_bytes(source.to_utf8(), props)
 
@@ -323,6 +325,8 @@ CSV := { records : List(CSV.Record) }.{
 
 	## A configured whole-document parser for hand-built positional row grammars.
 	RowsProps(row, problem) := { row : Parser(Record, row, problem) }
+
+	## Apply the positional grammar to each record in a complete UTF-8 document.
 	rows_parser : RowsProps(row, problem) -> Parser(Parser.Utf8.Bytes, List(row), [InvalidCsv(Error), InvalidRow(RowError(problem))])
 	rows_parser = |props| Parser.custom(
 		|bytes| {
@@ -343,7 +347,11 @@ CSV := { records : List(CSV.Record) }.{
 
 	## Limits for one unfinished record; completed rows leave the decoder.
 	Resource : CSVReader.Resource
+
+	## Maximum field bytes, record bytes and field count for a typed or positional decoder.
 	ReaderLimits : CSVReader.Props
+
+	## Configure raw record limits and recovery. Reading stops at the first error by default.
 	ReaderProps := { max_field_bytes : U64 ?? CSVReader.default_field_bytes, max_record_bytes : U64 ?? CSVReader.default_record_bytes, max_fields : U64 ?? CSVReader.default_fields, errors : Streaming.RecoveryProps ?? {} }
 
 	## Decode raw byte records with the shared streaming API.
@@ -352,11 +360,15 @@ CSV := { records : List(CSV.Record) }.{
 
 	## Decode safely framed rows with a custom positional parser.
 	PositionalProps(row, p) := { row : Parser(Record, row, p), reader : CSVReader.Props ?? {}, errors : Streaming.RecoveryProps ?? {} }
+
+	## Apply the supplied row parser to each complete record in a byte stream.
 	positional_decoder : PositionalProps(row, p) -> Streaming.Decoder(CSVReader.State, row, [InvalidCsv(Error), InvalidRow(RowError(p))])
 	positional_decoder = |props| Streaming.decoder({ initial_state: CSVReader.new(props.reader), step: |state, bytes, end| positional_step(props.row, state, bytes, end), errors: props.errors })
 
 	## Decode rows into the inferred type using the chosen header mode.
 	TypedProps := { header : HeaderMode ?? Exact, reader : CSVReader.Props ?? {}, errors : Streaming.RecoveryProps ?? {} }
+
+	## Decode streamed records into the inferred row type. Headers must match exactly by default.
 	typed_decoder : TypedProps -> Streaming.Decoder(TypedState, row, [InvalidCsv(Error), ..errs])
 		where [row.Parseable([InvalidCsv(Error), ..errs])]
 	typed_decoder = |props| {
@@ -1462,8 +1474,8 @@ parses_f64 = |text, expected| {
 	}
 }
 
-records : Str -> Try(List(List(Str)), [InvalidCsv(CSV.Error)])
-records = |text| CSV.parse_str(text, {}).map_ok(|document| document.records).map_ok(|found| found.map(|fields| fields.map(Str.from_utf8_lossy)))
+test_records : Str -> Try(List(List(Str)), [InvalidCsv(CSV.Error)])
+test_records = |text| CSV.parse_str(text, {}).map_ok(|document| document.records).map_ok(|found| found.map(|fields| fields.map(Str.from_utf8_lossy)))
 
 physical_error_for_test : Diagnostic(p) -> Diagnostic(p)
 physical_error_for_test = |error| match error.location {
@@ -1482,7 +1494,7 @@ row_error_of = |result| match result {
 expect CSV.parse_string_records("name,note\nAda,\"said \"\"hello\"\"\"\n", {}) == Ok([["name", "note"], ["Ada", "said \"hello\""]])
 expect ["", "\n", "\r\n", ",", "\"\"", "\"\",", "a,b\r\nc,d", "a\r\n\nb", "é,😀", "\u(feff)a", "a\"b, \"c\" ", "\"a\r\nb\",\"x\"\"y\"\n", "a,\"b", "x\n\"a\"b,c", "a,b,c,d\nx\n,,\n\"a,b\",c\n"].all(
 	|text| {
-		expected = records(text)
+		expected = test_records(text)
 		generic_agrees = match (CSV.rows_parser({ row: Parser.many(CSV.field(CSV.string({}))) }).parse_str(text), expected) {
 			(Ok(actual), Ok(wanted)) => actual == wanted
 			(Err(ParseError({ problem: InvalidCsv(actual), .. })), Err(InvalidCsv(wanted))) => actual == wanted
@@ -1525,33 +1537,33 @@ expect parses_f64("0e99999999999999999999", Ok(0.0)) and parses_f64("1.797693134
 expect ["", "+", "-", ".", "e5", "1e", "1e+", "1_0.5", "0x10", "0x1p3", " 1", "1 ", "1.2.3", "--1", "infinit", "nan1"].all(|text| parses_f64(text, Err({})))
 
 # Empty input has no records; a blank line is one record with one empty field.
-expect records("") == Ok([])
-expect records("\n") == Ok([[""]])
-expect records("a\n\nb") == Ok([["a"], [""], ["b"]])
+expect test_records("") == Ok([])
+expect test_records("\n") == Ok([[""]])
+expect test_records("a\n\nb") == Ok([["a"], [""], ["b"]])
 
 # The final line break is optional, whichever style it is.
-expect records("a,b\r\nc,d\r\n") == Ok([["a", "b"], ["c", "d"]])
-expect records("a\n") == Ok([["a"]])
-expect records("a,\n") == Ok([["a", ""]])
+expect test_records("a,b\r\nc,d\r\n") == Ok([["a", "b"], ["c", "d"]])
+expect test_records("a\n") == Ok([["a"]])
+expect test_records("a,\n") == Ok([["a", ""]])
 
 # A lone CR separates records; CR LF is a single break.
-expect records("a\rb\r") == Ok([["a"], ["b"]])
-expect records("a\r\rb") == Ok([["a"], [""], ["b"]])
-expect records("a\r\n\nb") == Ok([["a"], [""], ["b"]])
+expect test_records("a\rb\r") == Ok([["a"], ["b"]])
+expect test_records("a\r\rb") == Ok([["a"], [""], ["b"]])
+expect test_records("a\r\n\nb") == Ok([["a"], [""], ["b"]])
 
 # Fields hold any UTF-8 and control characters, and bare quotes are literal.
-expect records("é,😀\t\u(0)\u(7f)") == Ok([["é", "😀\t\u(0)\u(7f)"]])
-expect records("a\"b, \"c\" ") == Ok([["a\"b", " \"c\" "]])
-expect records("\u(feff)a") == Ok([["\u(feff)a"]])
+expect test_records("é,😀\t\u(0)\u(7f)") == Ok([["é", "😀\t\u(0)\u(7f)"]])
+expect test_records("a\"b, \"c\" ") == Ok([["a\"b", " \"c\" "]])
+expect test_records("\u(feff)a") == Ok([["\u(feff)a"]])
 
 # Quoted fields hold delimiters and doubled quotes.
-expect records("\"a,\r\nb\"\"\",\"\"") == Ok([["a,\r\nb\"", ""]])
+expect test_records("\"a,\r\nb\"\"\",\"\"") == Ok([["a,\r\nb\"", ""]])
 
 # Text after a closing quote is an error located at that text.
-expect error_of(records("x\n\"a\"b,c")) == Ok(csv_error({ record: 2, field: 1, line: 2, column: 4, problem: Syntax(TextAfterQuote) }))
+expect error_of(test_records("x\n\"a\"b,c")) == Ok(csv_error({ record: 2, field: 1, line: 2, column: 4, problem: Syntax(TextAfterQuote) }))
 
 # An unterminated quoted field is an error located at its opening quote.
-expect error_of(records("a,\"b")) == Ok(csv_error({ record: 1, field: 2, line: 1, column: 3, problem: Syntax(UnterminatedQuotedField) }))
+expect error_of(test_records("a,\"b")) == Ok(csv_error({ record: 1, field: 2, line: 1, column: 3, problem: Syntax(UnterminatedQuotedField) }))
 
 # The composable parser accepts any bytes and reports malformed fields by offset.
 expect (CSV.parser({})).parse([0xFF, ',', 0xC3]).map_ok(|document| document.records) == Ok([[[0xFF], [0xC3]]])
@@ -1574,7 +1586,7 @@ expect CSV.rows_parser({ row: user }).parse_str("Ada,36\nAlan,41\n") == Ok([{ na
 expect {
 	text = "a,b,c,d\nx\n,,\n\"a,b\",c\n"
 	expected = [["a", "b", "c", "d"], ["x"], ["", "", ""], ["a,b", "c"]]
-	records(text) == Ok(expected) and CSV.rows_parser({ row: Parser.many(CSV.field(CSV.string({}))) }).parse_str(text) == Ok(expected)
+	test_records(text) == Ok(expected) and CSV.rows_parser({ row: Parser.many(CSV.field(CSV.string({}))) }).parse_str(text) == Ok(expected)
 }
 
 # A field that does not decode names its record, field and position.

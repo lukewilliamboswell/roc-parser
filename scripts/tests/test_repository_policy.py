@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW_DIR = ROOT / ".github" / "workflows"
 PINNED_ACTION_RE = re.compile(r"^[^\s]+@[0-9a-f]{40}$")
 # The reviewed roc-automation revision every workflow uses.
-ROC_AUTOMATION = "2b0ffc9c556f465759ca81055bb819c7e15624eb"
+ROC_AUTOMATION = "c554614bc0fe370558c10845ba94e9ef355fe11e"
 
 
 def comparison_policy_violations(workflows: dict[str, str], plan: str, blueprint: str) -> list[str]:
@@ -34,7 +34,7 @@ def comparison_policy_violations(workflows: dict[str, str], plan: str, blueprint
             if args[1:2] == ["scripts/bench.py"] and "--langs" in args and args[args.index("--langs") + 1:] == ["roc", "--timeout", "60", "--fail-on-error"] and "--refresh-references" not in args:
                 continue
             failures.append("default check runs a comparison or unreviewed Python entry point")
-        elif args[0] not in {"roc-stable", "scripts/test_package.roc", "release-package", "scripts/check_doc_examples.roc", "scripts/fuzz.roc", "scripts/test_automation.roc"}:
+        elif args[0] not in {"roc-policy", "roc-stable", "scripts/test_package.roc", "release-package", "scripts/check_doc_examples.roc", "scripts/fuzz.roc", "scripts/scaling.roc", "scripts/test_automation.roc"}:
             failures.append("default check runs a comparison or unreviewed entry point")
     native_tasks = {"check", "test", "fuzz", "fuzz-smoke", "doc-examples", "docs", "api-docs", "release-package", "sbom-composition", "bundle", "examples", "test-examples-archive"}
     comparison_script = re.compile(r'scripts/(?:review_|compare_|readme_|setup_oracles|check_asciidoc|check_roc_syntax|bench)')
@@ -43,7 +43,7 @@ def comparison_policy_violations(workflows: dict[str, str], plan: str, blueprint
             command = re.match(r'\s*(?:-\s*)?run:\s*(.*)', line)
             if command:
                 run = command[1]
-                if not re.match(r'(?:blueprint run |gh |echo |test )', run):
+                if not re.match(r'(?:blueprint run |gh |echo |test )', run) and run != 'find .roc-parser-tmp/fuzz/bin -type f ! -name "*.identity" -exec chmod +x {} +':
                     failures.append(f"{name}: unreviewed workflow command may execute a reference")
                 for task in re.findall(r'blueprint\s+run\s+([^\s]+)', run):
                     if task not in native_tasks:
@@ -123,9 +123,19 @@ class RepositoryPolicyTests(unittest.TestCase):
             "repository automation must live under scripts/",
         )
 
+    def test_public_docs_policy_covers_each_package_export(self) -> None:
+        blueprint = (ROOT / "Blueprint.roc").read_text()
+        header = (ROOT / "package/main.roc").read_text().split("package\n", 1)[1]
+        modules = re.findall(r"\b[A-Z]\w*", header.split("]", 1)[0])
+        self.assertTrue(modules)
+        checked = re.findall(r'"package/(\w+)\.roc"', blueprint.split('id: "parser/public_docs"', 1)[1].split("]", 1)[0])
+        self.assertCountEqual(checked, modules)
+        for module in checked:
+            self.assertTrue((ROOT / "package" / f"{module}.roc").is_file())
+
     def test_roc_tooling_uses_its_own_fixed_compiler(self) -> None:
         blueprint = (ROOT / "Blueprint.roc").read_text()
-        stable = re.findall(r'Fetch\("roc-stable", Recipes.roc_nightly\("([^"\n]+)"\)\)', blueprint)
+        stable = re.findall(r'Fetch\("roc-stable", Recipes.roc_release\("([^"\n]+)"\)\)', blueprint)
         self.assertEqual(len(stable), 1)
         tasks = re.findall(r'Task\("[^"\n]+",[^\n]*', blueprint)
         for path in repository_files():

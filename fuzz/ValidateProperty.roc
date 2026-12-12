@@ -1,4 +1,4 @@
-import fuzz.Fuzz
+import star.Fuzz
 import parser.CSV
 import parser.JsonValue
 import parser.Parser
