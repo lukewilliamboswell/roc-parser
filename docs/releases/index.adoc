@@ -4,6 +4,9 @@
 Use the https://github.com/lukewilliamboswell/roc-parser/releases[published release records] for package URLs, compiler requirements and upgrade instructions.
 Choose a final release for normal use; preview releases may change their APIs.
 
+Read the {src}/docs/releases/9.0.0.adoc[9.0.0 upgrade notes] for basic-cli
+0.29.0 examples and Unicode 18 case mapping changes.
+
 Read the {src}/docs/releases/8.0.0.adoc[8.0.0 upgrade notes] for namespaced
 XML attribute ordering, memory improvements and Roc 0.1.0 compatibility.
 

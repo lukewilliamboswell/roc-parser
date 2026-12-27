@@ -1,0 +1,39 @@
+= roc-parser 9.0.0
+
+== Upgrade from 8.0.0
+
+Update the `parser` URL in your application header. The public parser
+signatures and error tags are unchanged. The major version reflects a
+release check limitation. Roc 0.1.0 cannot compare the published 8.0.0
+API because it references an unexposed type, `JsonWorkspace`.
+
+The examples use basic-cli 0.29.0. If a recent Roc nightly reports a
+duplicate definition of `parent_units` in basic-cli 0.28.1, update the
+`cli` URL as shown below. Applications using other platforms can keep
+their existing platform.
+
+Unicode 18 case mappings can change generated AsciiDoc section IDs and
+Markdown reference label matching for newly mapped characters. Check
+links that depend on those characters when upgrading.
+
+== Use this release
+
+Save this example as `main.roc` and run it with Roc 0.1.0.
+
+[source,roc]
+----
+app [main!] {
+    cli: platform "https://github.com/roc-lang/basic-cli/releases/download/0.29.0/9WyaGWRAjfxQYBS6Q1BkXR3F1mauDvLUzQDaQmLVAWWC.tar.zst",
+    parser: "{package-url}",
+}
+
+import cli.Stdout
+import parser.CSV
+
+main! = |_args| {
+    table = CSV.parse_str("id,name\n1,Ada\n", {})?
+    Stdout.line!(table.records.len().to_str())
+}
+----
+
+Run `roc main.roc`. The program prints `2` because both lines are records.
