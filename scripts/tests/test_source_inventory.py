@@ -48,7 +48,7 @@ class SourceInventoryTests(unittest.TestCase):
             url="https://github.com/lukewilliamboswell/roc-parser/releases/download/" + VERSION + "/" + cls.bundle.name)))
         context = cls.directory / "context.json"
         context.write_text(json.dumps(dict(namespace="https://example.com/sbom/inventory-test/revision-1", revision="1",
-            created="2026-11-03T00:00:00Z", author="Organization: roc-parser contributors", generator="Tool: blueprint-sbom-0.15.0")))
+            created="2026-11-03T00:00:00Z", author="Organization: roc-parser contributors", generator="Tool: blueprint-sbom-0.16.0")))
         cls.run_tool(["blueprint-sbom", "bind", str(cls.inventory), str(subject), str(context), str(cls.bundle), str(cls.sbom), "--spdx-2.3"])
 
     @classmethod
@@ -107,8 +107,8 @@ class SourceInventoryTests(unittest.TestCase):
     def test_known_transitive_data_can_be_queried_by_source_and_digest(self) -> None:
         document = json.loads(self.sbom_copy.read_text())
         data = next(package for package in document["packages"] if package["name"] == "EastAsianWidth.txt")
-        self.assertEqual(data["downloadLocation"], "https://www.unicode.org/Public/17.0.0/ucd/EastAsianWidth.txt")
-        self.assertIn({"algorithm": "SHA256", "checksumValue": "ea7ce50f3444a050333448dffef1cadd9325af55cbb764b4a2280faf52170a33"}, data["checksums"])
+        self.assertEqual(data["downloadLocation"], "https://www.unicode.org/Public/18.0.0/ucd/EastAsianWidth.txt")
+        self.assertIn({"algorithm": "SHA256", "checksumValue": "a0cf29eacd00cfcaec4381c6b7c281685f18dbb4e7ff82b4076ccb342ca839aa"}, data["checksums"])
         self.assertEqual(data["licenseDeclared"], "Unicode-3.0")
         self.assertTrue(any(data["SPDXID"] in (edge["spdxElementId"], edge["relatedSpdxElement"])
                             and "SPDXRef-unicode" in (edge["spdxElementId"], edge["relatedSpdxElement"])

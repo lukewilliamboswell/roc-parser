@@ -7,37 +7,23 @@ on:
         description: Release version without a v prefix
         type: string
         required: true
-      nightly-tag:
-        description: Exact Roc nightly; empty resolves the latest
-        type: string
-        default: ''
   pull_request:
 
 permissions: {}
 
 jobs:
-  nightly:
-    uses: ./.github/workflows/compiler.yml
-    permissions:
-      contents: read
-    with:
-      nightly-tag: ${{ inputs.nightly-tag || '' }}
-
   validate:
-    needs: nightly
     name: Validate
     if: github.event_name == 'workflow_dispatch'
     uses: ./.github/workflows/ci.yml
     permissions:
       contents: read
-    with:
-      nightly-tag: ${{ needs.nightly.outputs.tag }}
 
   release:
     name: Release
-    needs: [nightly, validate]
-    if: ${{ always() && !cancelled() && needs.nightly.result == 'success' && (github.event_name == 'pull_request' || needs.validate.result == 'success') }}
-    uses: lukewilliamboswell/roc-automation/.github/workflows/release-package.yml@c554614bc0fe370558c10845ba94e9ef355fe11e
+    needs: validate
+    if: ${{ always() && !cancelled() && (github.event_name == 'pull_request' || needs.validate.result == 'success') }}
+    uses: lukewilliamboswell/roc-automation/.github/workflows/release-package.yml@5972e4b0211283afbe4dc159477dc81e0975ac76
     permissions:
       contents: write
       id-token: write
@@ -45,7 +31,7 @@ jobs:
       artifact-metadata: write
     with:
       version: ${{ inputs.version || '' }}
-      nightly-tag: ${{ needs.nightly.outputs.tag }}
+      roc-version: '0.1.0'
       # CI checks pull requests; dispatched releases require the same validation above.
       check-task: ''
       sbom-author: 'Organization: roc-parser contributors'
@@ -78,13 +64,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: lukewilliamboswell/roc-automation/actions/setup-blueprint@c554614bc0fe370558c10845ba94e9ef355fe11e
+      - uses: lukewilliamboswell/roc-automation/actions/setup-blueprint@5972e4b0211283afbe4dc159477dc81e0975ac76
         with:
           cache: 'true'
           cache-workload: docs
-      - uses: lukewilliamboswell/roc-automation/actions/setup-roc-nightly@c554614bc0fe370558c10845ba94e9ef355fe11e
+      - uses: lukewilliamboswell/roc-automation/actions/setup-roc@5972e4b0211283afbe4dc159477dc81e0975ac76
         with:
-          nightly-tag: ${{ needs.release.outputs.nightly }}
+          version: ${{ needs.release.outputs['roc-version'] }}
       - env:
           VERSION: ${{ needs.release.outputs.version }}
         run: blueprint run docs -- --docs-version "$VERSION"
@@ -106,7 +92,7 @@ jobs:
         with:
           name: documentation-site
           path: site
-      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: site
 

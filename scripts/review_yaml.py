@@ -28,7 +28,7 @@ from typing import Any, Callable
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "scripts" / "yaml"
 DEFAULT_WORK = ROOT / ".roc-parser-tmp" / "yaml-review"
-FUZZ_URL = "https://github.com/lukewilliamboswell/roc-star/releases/download/0.10.0/HvZo5etN2kJru2755g1baLos2sRtLGWk4YAsX8k6Lokp.tar.zst"
+FUZZ_URL = "https://github.com/lukewilliamboswell/roc-star/releases/download/0.11.0/CYVGuRE8tBu5sCEK7mb8oXMksFtoehJiGtaqVx4FagCc.tar.zst"
 FUZZ_SHA256 = "bf21eefded900c498ec7f57747d5677945eb7962887f0917b776ed1a697fbb28"
 FATAL = {"crash", "timeout", "protocol_error", "invalid_diagnostic"}
 INT_RE = re.compile(r"[-+]?[0-9]+\Z")
@@ -553,7 +553,7 @@ def main(argv=None) -> int:
     args.output_dir = args.output_dir.expanduser().resolve()
     args.roc = str(Path(args.roc).expanduser().resolve()) if "/" in args.roc else args.roc
     try:
-        if importlib.metadata.version("ruamel.yaml") != "0.18.16":
+        if importlib.metadata.version("ruamel.yaml") != "0.19.1":
             raise ValueError("install the pinned oracle from scripts/yaml/requirements.txt")
         if args.command == "campaign" and args.seconds < 1:
             raise ValueError("--seconds must be positive")

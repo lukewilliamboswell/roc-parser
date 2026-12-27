@@ -16,7 +16,7 @@ independent parser can also catch mistakes shared by the generator and parser.
 
 Follow xref:contributing.adoc#contributing[the contributor setup] and run
 the commands from the repository root. Blueprint supplies Roc 0.1.0 for scripts and fuzz targets.
-Roc downloads the https://github.com/lukewilliamboswell/roc-star/releases/tag/0.10.0[roc-star 0.10.0]
+Roc downloads the https://github.com/lukewilliamboswell/roc-star/releases/tag/0.11.0[roc-star 0.11.0]
 platform, including the native runner.
 
 [source,bash]

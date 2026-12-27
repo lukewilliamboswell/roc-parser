@@ -86,7 +86,7 @@ class SyntaxPinTests(unittest.TestCase):
                 module.main()
             receipt = json.loads(binary.with_suffix('.json').read_text())
             self.assertEqual(receipt['compiler_revision'], import_roc_syntax_snapshots.REFERENCE_COMMIT)
-            self.assertEqual(receipt['zig_version'], '0.17.0')
+            self.assertEqual(receipt['zig_version'], '0.17.1')
             self.assertEqual(receipt['source_git'], str(cache / 'upstream.git'))
             source.assert_called_once_with(cache, None)
             self.assertEqual(len(calls), 2)

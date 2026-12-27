@@ -3804,7 +3804,7 @@ normalize_reference_label = |label| {
 		if label.all(|byte| byte < 128) {
 			source.with_ascii_lowercased()
 		} else {
-			match Case.fold(source, Case.full, Case.unlimited_limits) {
+			match Case.fold(source, Case.FoldOptions.{ limits: Case.unlimited_limits }) {
 				Ok(result) => Case.result_text(result)
 				Err(_) => source
 			}

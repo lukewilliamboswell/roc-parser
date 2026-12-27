@@ -1,9 +1,5 @@
 name: Nightly compatibility
 
-# Does the latest final release, and its examples archive, still work with
-# the latest Roc nightly? roc-automation's shared workflow selects the pair,
-# runs the archive's spec.json unchanged and keeps one tracking issue.
-# See docs/maintaining.adoc.
 on:
   schedule:
     - cron: '17 13 * * *'
@@ -17,13 +13,61 @@ on:
         default: ''
 permissions: {}
 jobs:
-  compatibility:
+  nightly:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    uses: ./.github/workflows/compiler.yml
     permissions:
       contents: read
-      issues: write
-    uses: lukewilliamboswell/roc-automation/.github/workflows/nightly-compatibility.yml@c554614bc0fe370558c10845ba94e9ef355fe11e
     with:
       nightly-tag: ${{ inputs.nightly-tag || '' }}
-      release-tag: ${{ inputs.release-tag || '' }}
+
+  source:
+    needs: nightly
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+    with:
+      compiler: ${{ needs.nightly.outputs.tag }}
+
+  published-nightly:
+    needs: nightly
+    permissions:
+      contents: read
+    uses: lukewilliamboswell/roc-automation/.github/workflows/release-compatibility.yml@5972e4b0211283afbe4dc159477dc81e0975ac76
+    with:
+      roc-version: ${{ needs.nightly.outputs.tag }}
+      release-tag: ${{ inputs.release-tag || needs.nightly.outputs.release }}
       runners: '["ubuntu-24.04","macos-15"]'
-      report-issue: true
+      report-issue: false
+
+  # The shared workflow manages only the stable issue. Its fixed verdict steps
+  # distinguish incompatible examples from missing evidence or setup failures.
+  verdict:
+    needs: published-nightly
+    if: always() && github.event_name == 'schedule' && !cancelled()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    outputs:
+      outcome: ${{ steps.result.outputs.outcome }}
+    steps:
+      - id: result
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" --jq '.jobs[] | select(.name | endswith(" / Compatibility verdict")) | .steps[] | if .name == "All published examples passed" and .conclusion == "success" then "outcome=success" elif .name == "Published examples failed" and .conclusion == "failure" then "outcome=failure" else empty end' >> "$GITHUB_OUTPUT"
+
+  report:
+    needs: [nightly, verdict]
+    if: always() && !cancelled() && needs.verdict.outputs.outcome != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      issues: write
+    steps:
+      - uses: lukewilliamboswell/roc-automation/actions/compatibility-report@5972e4b0211283afbe4dc159477dc81e0975ac76
+        with:
+          title: The latest release fails on the latest Roc nightly
+          outcome: ${{ needs.verdict.outputs.outcome }}
+          roc-version: ${{ needs.nightly.outputs.tag }}
+          release-tag: ${{ needs.nightly.outputs.release }}

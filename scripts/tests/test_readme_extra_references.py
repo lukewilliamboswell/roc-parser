@@ -131,7 +131,7 @@ class SupplementarySpecsTests(unittest.TestCase):
 
     def test_syntax_profile_identifies_pinned_reference_not_current_roc(self):
         impl = next(value for value in extra.specs() if value.format == "roc-syntax")
-        with patch.object(extra.bench, "reference_probe", return_value="0.17.0"):
+        with patch.object(extra.bench, "reference_probe", return_value="0.17.1"):
             result = extra.profile(impl, SimpleNamespace(work=Path("scratch"), python=None), {"cpu": "fixed"})
         self.assertEqual(result["runtime"]["reference_revision"], extra.syntax_build.ROC_REVISION)
         self.assertEqual(result["runtime"]["optimize"], "ReleaseFast")

@@ -10,7 +10,7 @@ blueprint run fuzz -- campaign Records --seconds 600
 
 Each `*Property.roc` defines a generator, a check and a way to display a
 saved input. Each `*Properties.roc` groups related properties with
-[roc-star 0.10.0](https://github.com/lukewilliamboswell/roc-star/releases/tag/0.10.0).
+[roc-star 0.11.0](https://github.com/lukewilliamboswell/roc-star/releases/tag/0.11.0).
 The runner builds one executable per suite and selects a property with
 `--target`. It runs declared examples before exploring the corpus.
 

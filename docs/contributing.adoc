@@ -23,13 +23,13 @@ https://github.com/lukewilliamboswell/roc-parser/blob/main/SECURITY.md[security 
 
 Install these tools on Linux x86-64 or Apple silicon macOS.
 
-* Put the https://github.com/roc-lang/nightlies/releases[Roc nightly] on
+* Put the https://github.com/roc-lang/roc/releases/tag/0.1.0[Roc 0.1.0] on
   `PATH` as `roc`. Check `roc version` against the compiler selected by
   xref:maintaining.adoc#maintaining-compiler[CI].
 * Use Python 3.10 or newer for the independent test harnesses. CI uses 3.13.
   The optional Quiffen comparison requires Python below 3.14.
 * Install the `blueprint` executable from
-  https://github.com/lukewilliamboswell/roc-blueprint/releases/tag/0.15.0[roc-blueprint 0.15.0].
+  https://github.com/lukewilliamboswell/roc-blueprint/releases/tag/0.16.0[roc-blueprint 0.16.0].
   Match the version in `Blueprint.roc` and verify its SHA-256 before running it.
 * Install Git, OpenSSL and the archive tools listed by `blueprint requirements`.
   Release tasks also use the GitHub CLI.
@@ -39,15 +39,15 @@ the executable only if the checksum check succeeds.
 
 [source,sh]
 ----
-gh release download 0.15.0 --repo lukewilliamboswell/roc-blueprint \
-  --pattern blueprint-aarch64-darwin-0.15.0 --pattern blueprint.sha256
-grep 'blueprint-aarch64-darwin-0.15.0$' blueprint.sha256 | shasum -a 256 --check
+gh release download 0.16.0 --repo lukewilliamboswell/roc-blueprint \
+  --pattern blueprint-aarch64-darwin-0.16.0 --pattern blueprint.sha256
+grep 'blueprint-aarch64-darwin-0.16.0$' blueprint.sha256 | shasum -a 256 --check
 ----
 
 [source,sh]
 ----
 mkdir -p ~/.local/bin
-install -m 755 blueprint-aarch64-darwin-0.15.0 ~/.local/bin/blueprint
+install -m 755 blueprint-aarch64-darwin-0.16.0 ~/.local/bin/blueprint
 ----
 
 Run commands from the repository root with `ROC` and `ROC_FUZZ` unset.

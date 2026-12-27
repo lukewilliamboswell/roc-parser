@@ -10,31 +10,16 @@ xref:contributing.adoc#contributing[Contributing to roc-parser].
 [#maintaining-compiler]
 == Compiler and nightly
 
-The package, examples and benchmarks use the compiler on `PATH` as `roc`.
-`compiler.yml` resolves one nightly for each CI or release run. The shared
-`setup-roc-nightly` action verifies the archive size and SHA-256 on each runner.
+Use https://github.com/roc-lang/roc/releases/tag/0.1.0[Roc 0.1.0] on
+`PATH` as `roc` for the package, examples, benchmarks and documentation.
+CI and release jobs use the shared `setup-roc` installer, which checks
+the archive size and SHA-256. Blueprint provides the same version as
+`roc-stable` for scripts and fuzz targets.
 
-CI also resolves the latest non-prerelease version from
-https://github.com/roc-lang/roc/releases/latest[roc-lang/roc] on every run.
-The same installer verifies that compiler. In a separate job it runs
-`blueprint run check -- package examples`, including the package tests,
-a release dry run, and the examples against both the source and the bundle.
-To reproduce it, put that compiler first on `PATH` as `roc` and run the
-same command. Both compiler jobs must pass the required `check` status.
-
-Blueprint provides Roc 0.1.0 as `roc-stable` for scripts and fuzz targets.
-The December 9 nightly crashes in `spec_constr` when instrumenting the XML
-and Records suites. To test a candidate compiler, run
-`blueprint run fuzz -- smoke all --runs 16 --roc /path/to/roc`. Verify all
-suites before changing the pin.
-
-Automatic selection follows the latest
-https://github.com/roc-lang/nightlies/releases[Roc nightly] with two exceptions.
-The December 11 and 12, 2026 nightlies report duplicate definitions in
-`basic-cli` and `unicode`, so `roc check` exits with status 2. When either
-is latest, CI uses `nightly-2026-12-09-43f9ac8`. Explicit selections always
-take precedence. Remove the exception when a newer nightly passes the
-package and example checks.
+Run `blueprint run check` to reproduce CI. To test a compiler change,
+put the candidate first on `PATH` and run the same command. Test fuzz
+instrumentation separately with
+`blueprint run fuzz -- smoke all --runs 16 --roc /path/to/roc`.
 
 When a compiler update breaks CI, compare the failed job with `main` and
 the published-release compatibility run. Reproduce the failure with the
@@ -43,15 +28,15 @@ compiler bug upstream. Keep the failing property or test.
 
 === Nightly compatibility
 
-Every day at 13:17 UTC, `nightly.yml` calls the
-https://lukewilliamboswell.github.io/roc-automation/nightly-compatibility.html[shared compatibility workflow].
-It checks the latest final release's examples archive on the latest nightly,
-including nightlies excluded from development CI. It checks, builds and
-runs the recorded cases on Linux x86-64 and macOS arm64. A tracking issue
-records failures until the next successful run.
+Every day at 13:17 UTC, `nightly.yml` selects one Roc nightly for
+the full source check and the latest published examples. At 09:17 UTC,
+`compatibility.yml` checks the published examples on the latest versioned
+compiler. Both use the shared release compatibility workflow on Linux
+x86-64 and macOS arm64. Each scheduled check tracks failures in its own
+issue. Only a passing result for the same compiler channel closes it.
 
-Reproduce a past result by passing `nightly-tag` and `release-tag` to the
-manual dispatch. An explicit pair leaves the tracking issue unchanged.
+To reproduce a nightly result, dispatch `nightly.yml` on `main` with
+`nightly-tag` and `release-tag`. Manual runs leave tracking issues unchanged.
 
 [#maintaining-deviations]
 == Repository tooling
@@ -123,9 +108,8 @@ requires another release.
 Run the `Release` workflow
 (https://github.com/lukewilliamboswell/roc-parser/blob/main/.github/workflows/release.yml[`release.yml`]) from the Actions tab on
 `main`, with `version` set to the new version, for example `8.0.0` or
-`8.0.0-rc.1` for a release candidate. Leave `nightly-tag` empty to resolve the
-default compiler, or name an exact nightly to reproduce a prior run.
-The dispatch requires both the nightly and stable compiler checks before assembly. The shared workflow
+`8.0.0-rc.1` for a release candidate.
+The dispatch requires the full CI check on Roc 0.1.0 before assembly. The shared workflow
 then validates the version, builds the package and tests the resulting
 archives with the same compiler. Its publishing jobs verify attestations
 and assets without running repository code.
@@ -137,7 +121,7 @@ graph and bind the software bill of materials (SBOM) to the bundle.
 
 Every pull request runs the shared release workflow with `0.0.1-dryrun` and
 publishes nothing. A separate read-only job builds the manual and unmodified
-compiler API documentation using the release's resolved nightly. A final
+compiler API documentation using the release's compiler. A final
 release deploys that site to GitHub Pages.
 
 === What a release contains

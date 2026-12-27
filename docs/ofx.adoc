@@ -83,7 +83,7 @@ to that result. Streaming callers can discard each transaction as it arrives.
 == Verify changes
 
 Run `scripts/review_ofx.py check` with the pinned packages from
-`scripts/ofx/requirements.txt`. The primary oracle is ofxtools 1.1.1; ofxparse
+`scripts/ofx/requirements.txt`. The primary oracle is ofxtools 1.3.0; ofxparse
 0.21 checks its represented account and transaction fields independently.
 The adapter explicitly decodes declared Windows-1252 using strict Python codecs
 and normalizes transport for libraries that assume UTF-8 or ASCII. XML values are projected from Python's standard XML parser after ofxtools

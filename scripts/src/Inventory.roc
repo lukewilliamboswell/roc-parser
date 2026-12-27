@@ -1,6 +1,6 @@
 ## Product inventory boundaries. The shared Blueprint tool validates the graph.
 Inventory := [].{
-	unicode_url = "https://github.com/roc-lang/unicode/releases/download/4.3.3/AJfFMmhvmbgn7THAF1E1sofC3dZaVWPFmVV7GH8Bc7k7.tar.zst"
+	unicode_url = "https://github.com/roc-lang/unicode/releases/download/4.4.1/7aDTnWAtMcnE4fwtFAbRDehuW4NTSBXZmQD73WdEMG4C.tar.zst"
 
 	## Refuse a changed closure until its supplier metadata has been reviewed.
 	## `roc deps` reads headers, and reports a transitive child on its own line.

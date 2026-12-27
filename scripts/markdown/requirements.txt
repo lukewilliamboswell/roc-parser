@@ -5,6 +5,6 @@
 # used only to adjudicate where cmark-gfm still follows older spec versions.
 cmarkgfm==2025.10.22
 cffi==2.1.1
-pycparser==3.0
-markdown-it-py==4.0.0
+pycparser==3.12
+markdown-it-py==4.4.0
 mdurl==0.1.2

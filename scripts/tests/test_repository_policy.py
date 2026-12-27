@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW_DIR = ROOT / ".github" / "workflows"
 PINNED_ACTION_RE = re.compile(r"^[^\s]+@[0-9a-f]{40}$")
 # The reviewed roc-automation revision every workflow uses.
-ROC_AUTOMATION = "c554614bc0fe370558c10845ba94e9ef355fe11e"
+ROC_AUTOMATION = "5972e4b0211283afbe4dc159477dc81e0975ac76"
 
 
 def comparison_policy_violations(workflows: dict[str, str], plan: str, blueprint: str) -> list[str]:
@@ -100,12 +100,12 @@ class RepositoryPolicyTests(unittest.TestCase):
         self.assertEqual(sorted(declared), actual, "review and declare each independent harness or platform adapter")
         self.assertEqual(len(declared), len(set(declared)))
 
-        nightly = sorted(str(path.relative_to(ROOT)) for path in repository_files()
+        probes = sorted(str(path.relative_to(ROOT)) for path in repository_files()
                          if path.is_file() and path.suffix == ".roc" and path.parent != ROOT / "scripts"
                          and "scripts" in path.relative_to(ROOT).parts
                          and re.search(r"(?m)^app ", path.read_text()))
-        self.assertEqual(policy["nightly_compiler_apps"], nightly,
-                         "list each probe or compiler fixture that requires the nightly")
+        self.assertEqual(policy["compiler_probes"], probes,
+                         "list each probe or compiler fixture checked with the package compiler")
 
     def test_repo_owned_automation_lives_under_scripts(self) -> None:
         paths = repository_files()
@@ -137,13 +137,18 @@ class RepositoryPolicyTests(unittest.TestCase):
         blueprint = (ROOT / "Blueprint.roc").read_text()
         stable = re.findall(r'Fetch\("roc-stable", Recipes.roc_release\("([^"\n]+)"\)\)', blueprint)
         self.assertEqual(len(stable), 1)
+        ci = (WORKFLOW_DIR / "ci.yml").read_text()
+        release = (WORKFLOW_DIR / "release.yml").read_text()
+        self.assertIn("version: ${{ inputs.compiler || '" + stable[0] + "' }}", ci)
+        self.assertIn(f"roc-version: '{stable[0]}'", release)
+        self.assertNotIn("nightly-tag", release)
         tasks = re.findall(r'Task\("[^"\n]+",[^\n]*', blueprint)
         for path in repository_files():
             if path.suffix != ".roc" or not path.is_file():
                 continue
             text = path.read_text()
             pin = re.findall(r'(?m)^\s*roc:\s*"([^"\n]+)"', text)
-            # The oracle probes are built by the floating package compiler.
+            # The oracle probes are built by the selected package compiler.
             # Only executable orchestration entry points carry the tooling pin.
             if path.parent == ROOT / "scripts":
                 if not re.search(r'(?m)^app ', text):
@@ -192,7 +197,7 @@ class RepositoryPolicyTests(unittest.TestCase):
 
     def test_workflows_follow_the_roc_automation_model(self) -> None:
         # Every job states its own permissions, every roc-automation action and
-        # workflow is the reviewed revision, and the compiler floats: nothing
+        # workflow is the reviewed revision, and only the probe floats: nothing
         # pins a nightly or reads a pin file. The retired names are spelled in
         # parts, so that a search of the repository for them finds nothing.
         pin_file = "." + "roc-version"

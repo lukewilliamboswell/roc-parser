@@ -1,22 +1,15 @@
 name: CI
 
-# The nightly runs the full development suite. The latest stable compiler
-# independently tests the package, working-tree examples and packaged archive.
-# Both must pass the required `check` status and release validation.
 on:
   pull_request:
   push:
     branches: [main]
   workflow_call:
     inputs:
-      nightly-tag:
-        description: Exact Roc nightly; empty resolves the latest
+      compiler:
+        description: Exact compiler for the scheduled source probe
         type: string
         default: ''
-    outputs:
-      nightly:
-        description: Exact Roc nightly that passed validation
-        value: ${{ jobs.nightly.outputs.tag }}
 
 permissions: {}
 
@@ -25,68 +18,36 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  nightly:
-    uses: ./.github/workflows/compiler.yml
-    permissions:
-      contents: read
-    with:
-      nightly-tag: ${{ inputs.nightly-tag || '' }}
-
-  stable:
-    name: Resolve the latest Roc release
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    outputs:
-      tag: ${{ steps.latest.outputs.tag }}
-    steps:
-      - id: latest
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh api repos/roc-lang/roc/releases/latest --jq 'if (.tag_name | test("^[0-9]+[.][0-9]+[.][0-9]+$")) then "tag=" + .tag_name else error("Expected a versioned Roc release") end' >> "$GITHUB_OUTPUT"
-
   verify:
-    name: Roc ${{ matrix.tag }}
-    needs: [nightly, stable]
+    name: Roc ${{ inputs.compiler || '0.1.0' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     permissions:
       contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - channel: nightly
-            tag: ${{ needs.nightly.outputs.tag }}
-          - channel: stable
-            tag: ${{ needs.stable.outputs.tag }}
     steps:
-      - env:
-          SELECTED: ${{ matrix.tag }}
-        run: test -n "$SELECTED"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: lukewilliamboswell/roc-automation/actions/setup-blueprint@c554614bc0fe370558c10845ba94e9ef355fe11e
+      - uses: lukewilliamboswell/roc-automation/actions/setup-blueprint@5972e4b0211283afbe4dc159477dc81e0975ac76
         with:
           cache: 'true'
-          cache-workload: check-${{ matrix.channel }}
+          cache-workload: check-${{ inputs.compiler || '0.1.0' }}
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.13'
-      - uses: lukewilliamboswell/roc-automation/actions/setup-roc-nightly@c554614bc0fe370558c10845ba94e9ef355fe11e
+      - uses: lukewilliamboswell/roc-automation/actions/setup-roc@5972e4b0211283afbe4dc159477dc81e0975ac76
         with:
-          nightly-tag: ${{ matrix.tag }}
-      - if: matrix.channel == 'nightly'
-        run: blueprint run check
-      - if: matrix.channel == 'stable'
-        run: blueprint run check -- package examples
+          version: ${{ inputs.compiler || '0.1.0' }}
+      - env:
+          SELECTED: ${{ inputs.compiler || '0.1.0' }}
+        run: test "$(roc version)" = "Roc compiler version $SELECTED"
+      - run: echo "Testing $(git rev-parse HEAD) with $(roc version)" >> "$GITHUB_STEP_SUMMARY"
+      - run: blueprint run check
       - name: Upload evidence and reproducers
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: check-evidence-${{ matrix.channel }}
+          name: check-evidence-${{ inputs.compiler || '0.1.0' }}
           path: |
             .roc-parser-tmp/fuzz/runs/
             .roc-parser-tmp/bench/quick/
