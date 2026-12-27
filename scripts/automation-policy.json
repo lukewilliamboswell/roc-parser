@@ -127,7 +127,7 @@
       ]
     },
     {
-      "runtime": "Zig 0.17.0 from Blueprint.lock",
+      "runtime": "Zig 0.17.1 from Blueprint.lock",
       "contract": "Adapter and build definition for the pinned compiler parser oracle.",
       "paths": [
         "scripts/roc_syntax/oracle/build.zig",
@@ -143,7 +143,7 @@
       ]
     }
   ],
-  "nightly_compiler_apps": [
+  "compiler_probes": [
     "scripts/asciidoc/performance.roc",
     "scripts/asciidoc/probe.roc",
     "scripts/csv/probe.roc",

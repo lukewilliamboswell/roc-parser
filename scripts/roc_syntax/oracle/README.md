@@ -1,7 +1,7 @@
 # Compiler reference worker
 
 This worker imports only Roc's tokenization/parser modules, pinned to compiler
-commit `f7bef6b38f23797eb34b291ced98af71ea37dd3b`, using Zig `0.17.0`.
+commit `f7bef6b38f23797eb34b291ced98af71ea37dd3b`, using Zig `0.17.1`.
 It does not invoke the compiler CLI or link compiler backends/LLVM libraries.
 
 Build from the repository root:

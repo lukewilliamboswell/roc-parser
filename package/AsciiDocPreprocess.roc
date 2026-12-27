@@ -901,7 +901,7 @@ lower = |source| {
 	if bytes.all(|byte| byte < 128) {
 		return Str.from_utf8_lossy(bytes.map(|byte| if (byte >= 'A' and byte <= 'Z') byte + 32 else byte))
 	}
-	match Case.to_lower(source, Case.unicode_default, Case.unlimited_limits) {
+	match Case.to_lower(source, Case.MappingOptions.{ limits: Case.unlimited_limits }) {
 		Ok(result) => Case.result_text(result)
 		Err(_) => source
 	}
@@ -1740,7 +1740,7 @@ normalize_attribute_name = |source| {
 		}
 	}
 	text = Str.from_utf8_lossy($bytes)
-	match Case.to_lower(text, Case.unicode_default, Case.unlimited_limits) {
+	match Case.to_lower(text, Case.MappingOptions.{ limits: Case.unlimited_limits }) {
 		Ok(result) => Case.result_text(result)
 		Err(_) => text
 	}

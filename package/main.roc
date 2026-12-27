@@ -33,5 +33,5 @@ package
 		Yaml,
 	]
 	{
-		unicode: "https://github.com/roc-lang/unicode/releases/download/4.3.3/AJfFMmhvmbgn7THAF1E1sofC3dZaVWPFmVV7GH8Bc7k7.tar.zst",
+		unicode: "https://github.com/roc-lang/unicode/releases/download/4.4.1/7aDTnWAtMcnE4fwtFAbRDehuW4NTSBXZmQD73WdEMG4C.tar.zst",
 	}

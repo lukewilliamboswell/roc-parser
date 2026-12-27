@@ -1713,7 +1713,7 @@ generated_id_cached : Str, AsciiDoc.Attributes, AsciiDocAttributes.View -> Str
 generated_id_cached = |title, attrs, view| {
 	html = render_cached_inline(title, attrs, view, "normal", AsciiDocInline.initial_state).html
 	ascii = html.to_utf8().all(|byte| byte < 128)
-	lowered = if (ascii) lower(html) else match Case.to_lower(html, Case.unicode_default, Case.unlimited_limits) {
+	lowered = if (ascii) lower(html) else match Case.to_lower(html, Case.MappingOptions.{ limits: Case.unlimited_limits }) {
 		Ok(result) => Case.result_text(result)
 		Err(_) => lower(html)
 	}

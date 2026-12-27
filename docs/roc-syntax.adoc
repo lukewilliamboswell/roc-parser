@@ -106,7 +106,7 @@ Performance runs use optimized builds and measure scaling as documents grow.
 [#_run_the_feedback_loop]
 == Check against the compiler
 
-Install the latest Roc nightly, Zig 0.17.0 and Python 3, or let `blueprint run
+Install Roc 0.1.0, Zig 0.17.1 and Python 3, or let `blueprint run
 roc-syntax` provide Zig (xref:contributing.adoc#contributing[the contributor guide]). From the repository root, run:
 
 [source,sh]

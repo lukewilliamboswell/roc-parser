@@ -62,7 +62,7 @@ pub fn xml(text: &str) -> Result<u64, ()> {
                 for attr in tag.attributes() {
                     let attr = attr.map_err(|_| ())?;
                     sum += attr.key.as_ref().len() as u64;
-                    let raw = std::str::from_utf8(&attr.value).map_err(|_| ())?;
+                    let raw = attr.value.as_ref();
                     let normalized;
                     let source = if raw.bytes().any(|b| matches!(b, b'\r' | b'\n' | b'\t')) {
                         normalized = raw.replace("\r\n", " ").replace(['\r', '\n', '\t'], " ");
@@ -81,14 +81,14 @@ pub fn xml(text: &str) -> Result<u64, ()> {
                 in_text = false;
             }
             Event::Text(value) if depth != 0 => {
-                let value = value.xml10_content().map_err(|_| ())?;
+                let value = value.xml10_content();
                 if !value.is_empty() {
                     sum += value.len() as u64 + u64::from(!in_text);
                     in_text = true;
                 }
             }
             Event::CData(value) if depth != 0 => {
-                let value = value.xml10_content().map_err(|_| ())?;
+                let value = value.xml10_content();
                 if !value.is_empty() {
                     sum += value.len() as u64 + u64::from(!in_text);
                     in_text = true;
@@ -98,7 +98,7 @@ pub fn xml(text: &str) -> Result<u64, ()> {
                 let size = match value.resolve_char_ref().map_err(|_| ())? {
                     Some(ch) => ch.len_utf8(),
                     None => match value.as_ref() {
-                        b"amp" | b"lt" | b"gt" | b"quot" | b"apos" => 1,
+                        "amp" | "lt" | "gt" | "quot" | "apos" => 1,
                         _ => return Err(()),
                     },
                 };
@@ -108,7 +108,7 @@ pub fn xml(text: &str) -> Result<u64, ()> {
             Event::Text(value) => {
                 if !value
                     .as_ref()
-                    .iter()
+                    .bytes()
                     .all(|byte| matches!(byte, b' ' | b'\t' | b'\r' | b'\n'))
                 {
                     return Err(());

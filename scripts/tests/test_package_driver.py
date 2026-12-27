@@ -26,7 +26,7 @@ class PackageDriverTests(unittest.TestCase):
     def tearDownClass(cls) -> None:
         cls.build.cleanup()
 
-    def test_checks_package_with_nightly_then_builds_and_tests_shared_assets(self) -> None:
+    def test_checks_package_with_selected_compiler_then_builds_and_tests_shared_assets(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary).resolve()
             binaries = root / "bin"

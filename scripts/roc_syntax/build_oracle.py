@@ -19,7 +19,7 @@ import tarfile
 import tempfile
 
 ROC_REVISION = "f7bef6b38f23797eb34b291ced98af71ea37dd3b"
-ZIG_VERSION = "0.17.0"
+ZIG_VERSION = "0.17.1"
 REPOSITORY = "https://github.com/roc-lang/roc.git"
 ROOT = Path(__file__).resolve().parents[2]
 

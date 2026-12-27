@@ -1,8 +1,8 @@
 # roc-parser's development environments and the tasks CI and contributors run.
 #
-# Needs the roc-blueprint 0.15.0 `blueprint` binary, the release this file's
+# Needs the roc-blueprint 0.16.0 `blueprint` binary, the release this file's
 # platform URL names (docs/contributing.adoc says how to install it), and the
-# latest Roc nightly on PATH as `roc`. From the repository root:
+# Roc 0.1.0 on PATH as `roc`. From the repository root:
 #
 #     blueprint run check           # everything a pull request must pass
 #     blueprint run check -- fuzz   # one section of it; `-- --list` names them
@@ -13,16 +13,16 @@
 #     blueprint tasks               # every task
 #
 # The package, examples and benchmarks use the machine's `roc`. CI installs
-# it with roc-automation/actions/setup-roc-nightly. Scripts and property
+# it with roc-automation/actions/setup-roc. Scripts and property
 # suites use the pinned `roc-stable` compiler.
 #
-# Zig 0.17.0 builds the compiler's own parser as the RocSyntax oracle. It is
+# Zig 0.17.1 builds the compiler's own parser as the RocSyntax oracle. It is
 # downloaded and checked against Blueprint.lock for the local oracle task.
 # Nix supplies the local Ruby oracle and benchmark Go, Rust and Python toolchains
 # from the nixpkgs revision Blueprint.lock records. Their
 # libraries are pinned separately, by bench/compare/rust/Cargo.lock,
 # bench/compare/go/go.sum and bench/compare/python/requirements.txt.
-app [config] { pf: platform "https://github.com/lukewilliamboswell/roc-blueprint/releases/download/0.15.0/5giAmGTfXJEHeG1gewGLv1fCGsF8cWowLJLkk7qij9di.tar.zst" }
+app [config] { pf: platform "https://github.com/lukewilliamboswell/roc-blueprint/releases/download/0.16.0/AaHvGQD7YiPWwCoFP2yodtMvyXCX7paXPngb6gCFCtG3.tar.zst" }
 
 import pf.Config
 import pf.System
@@ -30,10 +30,10 @@ import pf.Recipes
 
 zig : System -> Config.Download
 zig = |system| {
-	base = "https://ziglang.org/download/0.17.0"
+	base = "https://ziglang.org/download/0.17.1"
 	match system {
-		"x86_64-linux" => Archive("${base}/zig-x86_64-linux-0.17.0.tar.xz", TarXz, "zig-x86_64-linux-0.17.0/zig")
-		"aarch64-darwin" => Archive("${base}/zig-aarch64-macos-0.17.0.tar.xz", TarXz, "zig-aarch64-macos-0.17.0/zig")
+		"x86_64-linux" => Archive("${base}/zig-x86_64-linux-0.17.1.tar.xz", TarXz, "zig-x86_64-linux-0.17.1/zig")
+		"aarch64-darwin" => Archive("${base}/zig-aarch64-macos-0.17.1.tar.xz", TarXz, "zig-aarch64-macos-0.17.1/zig")
 		_ => Unavailable
 	}
 }
@@ -42,25 +42,25 @@ config = [
 	Name("roc-parser"),
 	Systems(["x86_64-linux", "aarch64-darwin"]),
 	Packages("nix", From(NixPackages("github:NixOS/nixpkgs/nixos-unstable"))),
-	# The package and its release artifacts, built with the machine's nightly.
+	# The package and its release artifacts, built with the selected compiler.
 	Environment(
 		"tooling",
 		[
 			Programs([Fetch("roc-stable", Recipes.roc_release("0.1.0"))]),
 			RocPackages([
-				"https://github.com/roc-lang/basic-cli/releases/download/0.28.1/7brgwR8YUqfeGrkdfF1V4GPPN7DnP7ftqub9KcrTEZtr.tar.zst",
+				"https://github.com/roc-lang/basic-cli/releases/download/0.29.0/9WyaGWRAjfxQYBS6Q1BkXR3F1mauDvLUzQDaQmLVAWWC.tar.zst",
 				"https://github.com/roc-lang/http/releases/download/1.0.0/6ZUwqYhCS8PU9Mo6MF7oV82ET2o7KYb57CLKDq4cq4sS.tar.zst",
-				"https://github.com/lukewilliamboswell/weaver/releases/download/0.10.2/7CdYzjBAJmprmnK45oTpmH6BXt76ZASN2Ck5uZQEoWsK.tar.zst",
+				"https://github.com/lukewilliamboswell/weaver/releases/download/0.11.0/7CdYzjBAJmprmnK45oTpmH6BXt76ZASN2Ck5uZQEoWsK.tar.zst",
 				"https://github.com/lukewilliamboswell/roc-ansi/releases/download/0.13.3/BioPdu7WjVhTB2j1HaomKMi8htxsuwqwr79GbXY5nAUf.tar.zst",
 				"https://github.com/roc-lang/path/releases/download/4.0.0/7YfABZPwJAXtLBY2vm8FqMyGAtNxncCJ65HdNKHFGNnE.tar.zst",
-				"https://github.com/lukewilliamboswell/roc-star/releases/download/0.10.0/HvZo5etN2kJru2755g1baLos2sRtLGWk4YAsX8k6Lokp.tar.zst",
-				"https://github.com/lukewilliamboswell/rocsat/releases/download/0.0.2/3vAUWAXKSUvBxELd63BG4FjmGjgrJoHscu2GVFQTHhu.tar.zst",
-				"https://github.com/roc-lang/unicode/releases/download/4.3.3/AJfFMmhvmbgn7THAF1E1sofC3dZaVWPFmVV7GH8Bc7k7.tar.zst",
+				"https://github.com/lukewilliamboswell/roc-star/releases/download/0.11.0/CYVGuRE8tBu5sCEK7mb8oXMksFtoehJiGtaqVx4FagCc.tar.zst",
+				"https://github.com/lukewilliamboswell/rocsat/releases/download/0.1.0/GYFo1gp8RhQ5ZU8Txu1TPKahaKGhVeDwLcWst7SFHfFc.tar.zst",
+				"https://github.com/roc-lang/unicode/releases/download/4.4.1/7aDTnWAtMcnE4fwtFAbRDehuW4NTSBXZmQD73WdEMG4C.tar.zst",
 			]),
 		],
 	),
 	Environment("properties", [Extend("tooling"), Expect(["git"])]),
-	Environment("package", [Extend("tooling"), Programs([Fetch("blueprint-sbom", Recipes.file("https://github.com/lukewilliamboswell/roc-blueprint/releases/download/0.15.0/blueprint-sbom-{system}-0.15.0")), Fetch("roc-policy", Recipes.file("https://github.com/lukewilliamboswell/roc-automation/releases/download/tools-0.14.0/roc-policy-{system}")), Fetch("release-package", Recipes.file("https://github.com/lukewilliamboswell/roc-automation/releases/download/tools-0.14.0/release-package-{system}"))]), Expect(["blueprint", "roc", "python3", "openssl", "git", "rm", "mkdir", "cp", "tar", "unzip", "zip", "chmod", "touch", "env"])]),
+	Environment("package", [Extend("tooling"), Programs([Fetch("blueprint-sbom", Recipes.file("https://github.com/lukewilliamboswell/roc-blueprint/releases/download/0.16.0/blueprint-sbom-{system}-0.16.0")), Fetch("roc-policy", Recipes.file("https://github.com/lukewilliamboswell/roc-automation/releases/download/tools-0.15.0/roc-policy-{system}")), Fetch("release-package", Recipes.file("https://github.com/lukewilliamboswell/roc-automation/releases/download/tools-0.15.0/release-package-{system}"))]), Expect(["blueprint", "roc", "python3", "openssl", "git", "rm", "mkdir", "cp", "tar", "unzip", "zip", "chmod", "touch", "env"])]),
 	# The reference implementations the checks compare with. The Python
 	# oracles and the Asciidoctor gem are pinned by scripts/ and installed
 	# under .roc-parser-tmp/.
@@ -69,7 +69,7 @@ config = [
 	Environment("oracle-ruby", [Tools(["nix#ruby_3_4"])]),
 	# Shared release utilities run without a local build compiler.
 	Environment("release", [Extend("package"), Expect(["gh"])]),
-	Environment("docs", [Extend("release"), Programs([Fetch("roc-docs", Recipes.file("https://github.com/lukewilliamboswell/roc-automation/releases/download/tools-0.14.0/roc-docs-{system}"))])]),
+	Environment("docs", [Extend("release"), Programs([Fetch("roc-docs", Recipes.file("https://github.com/lukewilliamboswell/roc-automation/releases/download/tools-0.15.0/roc-docs-{system}"))])]),
 	Environment("bench", [Tools(["nix#go", "nix#cargo", "nix#rustc", "nix#python313", "nix#git"]), Expect(["roc"])]),
 	Shell("default", [Use("oracles")]),
 	Shell("oracle-ruby", [Use("oracle-ruby")]),

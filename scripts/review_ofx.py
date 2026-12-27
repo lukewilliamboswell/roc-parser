@@ -238,7 +238,7 @@ def check_one(binary: Path, data: bytes, *, cross_write=True) -> dict | None:
         if not equivalent(external, reparsed):
             return {"problem": "ofxtools writer -> Roc mismatch", "external": external, "actual": reparsed}
         if writer_answer["original_semantics"] != writer_answer["written_semantics"]:
-            return {"classification": "external_writer_limitation" if writer_answer["known_loss"] else "external_writer_data_loss", "library": "ofxtools==1.1.1",
+            return {"classification": "external_writer_limitation" if writer_answer["known_loss"] else "external_writer_data_loss", "library": "ofxtools==1.3.0",
                     "reason": "typed writer changes original semantic data", "original": actual, "written": external}
 
     return None

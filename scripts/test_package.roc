@@ -1,6 +1,6 @@
 #!/usr/bin/env roc-stable
 app [main!] {
-	cli: platform "https://github.com/roc-lang/basic-cli/releases/download/0.28.1/7brgwR8YUqfeGrkdfF1V4GPPN7DnP7ftqub9KcrTEZtr.tar.zst",
+	cli: platform "https://github.com/roc-lang/basic-cli/releases/download/0.29.0/9WyaGWRAjfxQYBS6Q1BkXR3F1mauDvLUzQDaQmLVAWWC.tar.zst",
 	roc: "0.1.0",
 }
 
@@ -10,7 +10,7 @@ import cli.Path
 import cli.Stderr
 import cli.Stdout
 
-## Package validation and release dry run with the floating nightly.
+## Package validation and release dry run with the selected package compiler.
 main! = |_args| {
 	result = test!()
 	match result {

@@ -95,12 +95,12 @@ fn quick_xml_parse(text: &str) -> Result<u64, ()> {
     let mut reader = quick_xml::Reader::from_str(text);
     let mut stack: Vec<Node> = vec![Node::Element(String::new(), Vec::new(), Vec::new())];
     fn start(e: &quick_xml::events::BytesStart) -> Result<Node, ()> {
-        let name = std::str::from_utf8(e.name().as_ref()).map_err(|_| ())?.to_owned();
+        let name = e.name().as_ref().to_owned();
         let mut attrs = Vec::new();
         for a in e.attributes() {
             let a = a.map_err(|_| ())?;
-            let key = std::str::from_utf8(a.key.as_ref()).map_err(|_| ())?.to_owned();
-            let value = a.unescape_value().map_err(|_| ())?.into_owned();
+            let key = a.key.as_ref().to_owned();
+            let value = quick_xml::escape::unescape(&a.value).map_err(|_| ())?.into_owned();
             attrs.push((key, value));
         }
         Ok(Node::Element(name, attrs, Vec::new()))
@@ -122,15 +122,15 @@ fn quick_xml_parse(text: &str) -> Result<u64, ()> {
                 push(&mut stack, node);
             }
             Event::Text(t) => {
-                let s = t.decode().map_err(|_| ())?.into_owned();
+                let s = t.as_ref().to_owned();
                 push(&mut stack, Node::Text(s));
             }
             Event::GeneralRef(r) => {
-                let s = std::str::from_utf8(r.as_ref()).map_err(|_| ())?.to_owned();
+                let s = r.as_ref().to_owned();
                 push(&mut stack, Node::Text(s));
             }
             Event::CData(c) => {
-                let s = std::str::from_utf8(c.as_ref()).map_err(|_| ())?.to_owned();
+                let s = c.as_ref().to_owned();
                 push(&mut stack, Node::Text(s));
             }
             Event::Eof => break,
