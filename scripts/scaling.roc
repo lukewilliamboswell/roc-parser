@@ -43,7 +43,7 @@ main! = |raw| {
 			program = "${directory}/${suite}-${suffix}"
 			source = "bench/workloads/${suite}.roc"
 			Stdout.line!("== ${suite}")?
-			Cmd.new("roc").args(["build"].concat(build).concat([source, "--output=${program}"]).map(OsStr.from_str)).call!()?
+			Cmd.new("roc-stable").args(["build"].concat(build).concat([source, "--output=${program}"]).map(OsStr.from_str)).call!()?
 			flags = if smoke {
 				["bench", "--sizes=32", "--min-runs=1", "--max-runs=1", "--no-cpu", "--no-allocs", "--fail-on=none", "--timeout=30", "--output=${directory}/${suite}-smoke-report"]
 			} else {

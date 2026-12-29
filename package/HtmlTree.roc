@@ -156,7 +156,8 @@ HtmlTree :: [].{
 		initial_spelling = Err(None)
 		var $spelling_failure = initial_spelling
 		var $authored_creation = if props.exact_structure {
-			$state.nodes.map_with_index(|node, id| { parent: find_parent($state, id), origin: node.origin })
+			initial_tree = $state
+			initial_tree.nodes.map_with_index(|node, id| { parent: find_parent(initial_tree, id), origin: node.origin })
 		} else []
 		while !$done {
 			mode = content_mode($state)
@@ -2100,9 +2101,10 @@ body = |state, token| {
 			}
 		}
 		Eof => {
-			if $s.stack.any(
+			tree = $s
+			if tree.stack.any(
 				|i| !(
-					match name_at($s, i) {
+					match name_at(tree, i) {
 						"dd" | "dt" | "li" | "optgroup" | "option" | "p" | "rb" | "rp" | "rt" | "rtc" | "tbody" | "td" | "tfoot" | "th" | "thead" | "tr" | "body" | "html" => True
 						_ => False
 					}
@@ -2359,9 +2361,10 @@ body = |state, token| {
 		End(name) => {
 			if name == "body" or name == "html" {
 				if in_scope($s, "body", DefaultScope) {
-					if $s.stack.any(
+					tree = $s
+					if tree.stack.any(
 						|i| !(
-							match name_at($s, i) {
+							match name_at(tree, i) {
 								"dd" | "dt" | "li" | "optgroup" | "option" | "p" | "rb" | "rp" | "rt" | "rtc" | "tbody" | "td" | "tfoot" | "th" | "thead" | "tr" | "body" | "html" => True
 								_ => False
 							}
@@ -2834,10 +2837,10 @@ clear_row_stack = |s| {
 table_body = |state, token| {
 	var $s = state
 	match token.kind {
-		Start(t) if (HtmlContextRules.table_section(t.name) or ["caption", "col", "colgroup"].contains(t.name)) and !HtmlContextRules.table_sections.any(|n| in_scope($s, n, TableScope)) => {
+		Start(t) if (HtmlContextRules.table_section(t.name) or ["caption", "col", "colgroup"].contains(t.name)) and !HtmlContextRules.table_sections.any(|n| in_scope(state, n, TableScope)) => {
 			$s = problem($s, UnexpectedTableSectionToken, token.span.start)
 		}
-		End("table") if !HtmlContextRules.table_sections.any(|n| in_scope($s, n, TableScope)) => {
+		End("table") if !HtmlContextRules.table_sections.any(|n| in_scope(state, n, TableScope)) => {
 			$s = problem($s, UnexpectedTableSectionEnd, token.span.start)
 		}
 

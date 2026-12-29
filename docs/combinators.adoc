@@ -118,7 +118,7 @@ include::examples/combinators-behaviour.roc[tag=flatten,indent=0]
 ----
 
 The third `Parser` parameter is the grammar's problem union. Primitive UTF-8
-constructors extend `Parser.Utf8.Problem(p)` with your tags, preserving each branch's
+constructors extend `Parser.Utf8.ByteProblem(p)` with your tags, preserving each branch's
 payload through composition. Parameterless primitives are factories, such as
 `Parser.Utf8.digits({})`, so they can adopt the surrounding grammar's problem type.
 An infallible top-level parser can use `[]` as its problem parameter.

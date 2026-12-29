@@ -1,4 +1,4 @@
 = Unreleased changes
 
-Read the {src}/docs/releases/9.0.0.adoc[9.0.0 upgrade notes] for the
-example platform and Unicode requirements.
+Read the {src}/docs/releases/10.0.0.adoc[10.0.0 upgrade notes] for the
+UTF-8 parser error type rename and Roc nightly compatibility.

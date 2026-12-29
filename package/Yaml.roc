@@ -1,5 +1,5 @@
 import DiagnosticOwnership
-import Diagnostic
+import Diagnostic as DiagnosticCore
 import YamlSource
 import YamlScalar
 import Parser
@@ -62,10 +62,10 @@ Yaml := [
 	Resource : [NestingDepth]
 
 	## The rejected syntax, unsupported feature, limit or typed decoding failure.
-	Problem : [TypeMismatch({ expected : Expected, actual : Actual }), ExpectedNull, TagPayloadUnsupported, UnknownTag(Str), UnknownKey(Str), WrongSequenceLength({ expected : U64, actual : U64 }), UndecodableValue, MissingRequiredField(Str), LegacyBoolean(Str), ExpectedValue, TabIndentation, IndentedRoot, TrailingContent, UnexpectedEnd, InvalidCharacter(Diagnostic.Excerpt), LimitExceeded({ resource : Resource, max : U64, observed : Diagnostic.Observed }), UnexpectedIndentation, DuplicateKey(Str), MultilinePlainScalarUnsupported, UnexpectedSequenceIndentation, InvalidBlockHeader, DuplicateChompingIndicator, DuplicateIndentIndicator, UnsupportedBlockHeader, OverindentedLeadingEmptyLines, BlockScalarPlacement, ReferencesUnsupported, DirectivesUnsupported, ComplexKeysUnsupported, InvalidScalarStart(U8), IndicatorBeforeWhitespace, UnexpectedMappingValue, IntegerOutOfRange({ value : Str, target : NumericType }), NumberOutOfRange({ value : Str, target : NumericType }), ExpectedFlowEntry, EmptyKey, InvalidKeyStart(U8), UnclosedQuote(U8), TrailingQuotedContent(U8), UndoubledQuote, InvalidEscape(Str), UnclosedEscape, InvalidHexEscape(U64), SurrogateEscape(U32), InvalidUnicodeEscape(U32), CollectionOnDocumentStart, MultipleDocumentsUnsupported, EmptyFlowItem, UnexpectedClosingBracket, UnexpectedClosingBrace, UnclosedFlowQuote, UnclosedNestedFlowCollection, UnclosedFlowCollection]
+	Problem : [TypeMismatch({ expected : Expected, actual : Actual }), ExpectedNull, TagPayloadUnsupported, UnknownTag(Str), UnknownKey(Str), WrongSequenceLength({ expected : U64, actual : U64 }), UndecodableValue, MissingRequiredField(Str), LegacyBoolean(Str), ExpectedValue, TabIndentation, IndentedRoot, TrailingContent, UnexpectedEnd, InvalidCharacter(DiagnosticCore.Excerpt), LimitExceeded({ resource : Resource, max : U64, observed : DiagnosticCore.Observed }), UnexpectedIndentation, DuplicateKey(Str), MultilinePlainScalarUnsupported, UnexpectedSequenceIndentation, InvalidBlockHeader, DuplicateChompingIndicator, DuplicateIndentIndicator, UnsupportedBlockHeader, OverindentedLeadingEmptyLines, BlockScalarPlacement, ReferencesUnsupported, DirectivesUnsupported, ComplexKeysUnsupported, InvalidScalarStart(U8), IndicatorBeforeWhitespace, UnexpectedMappingValue, IntegerOutOfRange({ value : Str, target : NumericType }), NumberOutOfRange({ value : Str, target : NumericType }), ExpectedFlowEntry, EmptyKey, InvalidKeyStart(U8), UnclosedQuote(U8), TrailingQuotedContent(U8), UndoubledQuote, InvalidEscape(Str), UnclosedEscape, InvalidHexEscape(U64), SurrogateEscape(U32), InvalidUnicodeEscape(U32), CollectionOnDocumentStart, MultipleDocumentsUnsupported, EmptyFlowItem, UnexpectedClosingBracket, UnexpectedClosingBrace, UnclosedFlowQuote, UnclosedNestedFlowCollection, UnclosedFlowCollection]
 
 	## One-based location; columns count UTF-8 bytes from the line start.
-	Error : Diagnostic(Problem)
+	Error : DiagnosticCore(Problem)
 
 	## Half-open byte interval in the original source. Offsets count UTF-8 bytes,
 	## not characters, and preserve CRLF without normalization.
@@ -1049,7 +1049,7 @@ decode_node = |parse_value, node| {
 }
 
 checked_error : Str, Yaml.Error -> [BadQuotedBytes(Str)]
-checked_error = |name, problem| match Diagnostic.line_column(problem.location) {
+checked_error = |name, problem| match DiagnosticCore.line_column(problem.location) {
 	Ok(position) => Parser.Quotation.error({ name, format: "YAML", message: Str.inspect(problem.problem), line: position.line, column: position.column })
 	Err(NoTextPosition) => Parser.Quotation.error({ name, format: "YAML", message: Str.inspect(problem.problem) })
 }
@@ -1094,7 +1094,7 @@ current_event : Yaml.Cursor -> Try(Event, [InvalidYaml(Yaml.Error)])
 current_event = |cursor| {
 	match cursor.events.get(cursor.pos) {
 		Ok(event) => Ok(event)
-		Err(_) => Err(InvalidYaml(Diagnostic.{ problem: UnexpectedEnd, location: Unavailable(NotRetained), path: [] }))
+		Err(_) => Err(InvalidYaml(DiagnosticCore.{ problem: UnexpectedEnd, location: Unavailable(NotRetained), path: [] }))
 	}
 }
 
@@ -1404,7 +1404,7 @@ check_printable = |bytes| {
 	}
 
 	match $problem {
-		Ok(location) => fail(location.line, location.column, InvalidCharacter(Diagnostic.excerpt(location.bytes)))
+		Ok(location) => fail(location.line, location.column, InvalidCharacter(DiagnosticCore.excerpt(location.bytes)))
 		Err(_) => Ok(bytes)
 	}
 }
@@ -3297,14 +3297,14 @@ expect {
 # Parser failures carry the byte offset of the reported location.
 expect {
 	match (Yaml.parser({})).parse_str("a: 1\nb: [x\n") {
-		Err(ParseError(error)) => Diagnostic.byte_offset(error.location) == Ok(8)
+		Err(ParseError(error)) => DiagnosticCore.byte_offset(error.location) == Ok(8)
 		Ok(_) => False
 	}
 }
 
 expect {
 	match (Yaml.parser({})).parse_str("\u(FEFF)é: [x\n") {
-		Err(ParseError(error)) => Diagnostic.byte_offset(error.location) == Ok(7)
+		Err(ParseError(error)) => DiagnosticCore.byte_offset(error.location) == Ok(7)
 		Ok(_) => False
 	}
 }
@@ -4080,12 +4080,12 @@ yaml_at_named_source = |source, name, error| {
 # Native failures retain only YAML problems and original positions at complete-source boundaries.
 expect {
 	source = "\u(FEFF)é: [x"
-	expected = Diagnostic.{ problem: UnclosedFlowCollection, location: Text({ offset: 7, line: 1, column: 8 }), path: [] }
+	expected = DiagnosticCore.{ problem: UnclosedFlowCollection, location: Text({ offset: 7, line: 1, column: 8 }), path: [] }
 	Yaml.parse_str(source, {}) == Err(InvalidYaml(expected))
 }
 expect {
 	source = "name: café\r\nitems: ["
-	expected = Diagnostic.{ problem: UnclosedFlowCollection, location: Text({ offset: 20, line: 2, column: 8 }), path: [] }
+	expected = DiagnosticCore.{ problem: UnclosedFlowCollection, location: Text({ offset: 20, line: 2, column: 8 }), path: [] }
 	parsed : Try({ items : List(Str) }, [InvalidYaml(Yaml.Error)])
 	parsed = Yaml.decode_str(source, {})
 	parsed == Err(InvalidYaml(expected)) and Yaml.validate({ source, name: "settings.yaml" }) == Err(InvalidYaml({ ..expected, path: [Source("settings.yaml")] }))
@@ -4093,14 +4093,14 @@ expect {
 expect {
 	value : Try({ level : [Debug, Info] }, [InvalidYaml(Yaml.Error)])
 	value = Yaml.decode_str("é: x\r\nlevel: Loud", {})
-	value == Err(InvalidYaml(Diagnostic.{ problem: UnknownTag("Loud"), location: Text({ offset: 14, line: 2, column: 8 }), path: [] }))
+	value == Err(InvalidYaml(DiagnosticCore.{ problem: UnknownTag("Loud"), location: Text({ offset: 14, line: 2, column: 8 }), path: [] }))
 }
 expect {
 	cursor = Yaml.Cursor.{ events: [], pos: 0 }
 	format : Yaml.Format([InvalidYaml(Yaml.Error)])
 	format = YamlFormat.{ keys: SnakeCase, unknown_keys: Reject }
-	expected = Diagnostic.{ problem: UnexpectedEnd, location: Unavailable(NotRetained), path: [] }
-	format.parse_str(cursor).map_ok(|_| {}) == Err(InvalidYaml(expected)) and format.skip_record_field(cursor).map_ok(|_| {}) == Err(InvalidYaml(expected)) and format.invalid_value(cursor) == InvalidYaml(Diagnostic.{ problem: UndecodableValue, location: Unavailable(NotRetained), path: [] })
+	expected = DiagnosticCore.{ problem: UnexpectedEnd, location: Unavailable(NotRetained), path: [] }
+	format.parse_str(cursor).map_ok(|_| {}) == Err(InvalidYaml(expected)) and format.skip_record_field(cursor).map_ok(|_| {}) == Err(InvalidYaml(expected)) and format.invalid_value(cursor) == InvalidYaml(DiagnosticCore.{ problem: UndecodableValue, location: Unavailable(NotRetained), path: [] })
 }
 
 # A derived scalar participates in the enclosing record's complete error row.
@@ -4155,4 +4155,4 @@ own_yaml_actual = |actual| match actual {
 }
 
 own_yaml_error : Yaml.Error -> Yaml.Error
-own_yaml_error = |error| Diagnostic.{ problem: own_yaml_problem(error.problem), location: error.location, path: DiagnosticOwnership.own_path(error.path) }
+own_yaml_error = |error| DiagnosticCore.{ problem: own_yaml_problem(error.problem), location: error.location, path: DiagnosticOwnership.own_path(error.path) }

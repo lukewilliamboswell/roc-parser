@@ -740,7 +740,8 @@ consume_name = |state, name, closing, self_closed, token, token_len, text| {
 			return Err(token_failure($s, RecordOutsideStatement))
 		}
 		if !$s.started {
-			validate_context(Box.unbox($s.context)).map_err(|detail| token_failure($s, detail))?
+			current = $s
+			validate_context(Box.unbox(current.context)).map_err(|detail| token_failure(current, detail))?
 			$s = { ..$s, started: True }
 			return Ok({ state: $s, outcome: Emitted(StatementStart(Box.unbox($s.context))) })
 		}
@@ -763,8 +764,9 @@ close_tag = |state, name, text, parsed| {
 			root = match parsed {
 				Ok(node) => node
 				Err(Missing) => {
-					captured = decode($s, $s.capture).map_err(|error| { state: $s, error })?
-					Xml.parse_str(captured, {}).map_err(|_| token_failure($s, MalformedRecord))?.root
+					current = $s
+					captured = decode(current, current.capture).map_err(|error| { state: current, error })?
+					Xml.parse_str(captured, {}).map_err(|_| token_failure(current, MalformedRecord))?.root
 				}
 			}
 			$s = { ..$s, capture: [], capture_tag: "" }
@@ -777,16 +779,19 @@ close_tag = |state, name, text, parsed| {
 					Err(detail) => return Ok({ state: $s, outcome: Rejected(located_problem($s, detail)) })
 				}
 			} else if name == "BANKACCTFROM" or name == "CCACCTFROM" {
-				account = account_from(root).map_err(|detail| token_failure($s, detail))?
+				current = $s
+				account = account_from(root).map_err(|detail| token_failure(current, detail))?
 				$s = { ..$s, context: Box.box({ ..Box.unbox($s.context), account }) }
 			} else {
-				balance = balance_from(root).map_err(|detail| token_failure($s, detail))?
+				current = $s
+				balance = balance_from(root).map_err(|detail| token_failure(current, detail))?
 				return Ok({ state: $s, outcome: Emitted(if (name == "LEDGERBAL") LedgerBalance(balance) else AvailableBalance(balance)) })
 			}
 		}
 	}
 	if name == "BANKTRANLIST" and !$s.started {
-		validate_context(Box.unbox($s.context)).map_err(|detail| token_failure($s, detail))?
+		current = $s
+		validate_context(Box.unbox(current.context)).map_err(|detail| token_failure(current, detail))?
 		return Ok({ state: { ..$s, started: True }, outcome: Emitted(StatementStart(Box.unbox($s.context))) })
 	}
 	if name == "STMTRS" or name == "CCSTMTRS" {

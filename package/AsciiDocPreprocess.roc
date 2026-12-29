@@ -1277,7 +1277,10 @@ select_line_numbers = |lines, selector, whole| {
 	if $ranges.is_empty() {
 		return { lines: whole, problems: $problems }
 	}
-	{ lines: lines.keep_if(|line| ($infinite and line.line > $largest) or $ranges.any(|range| line.line >= range.start and line.line <= range.end)), problems: $problems }
+	infinite = $infinite
+	largest = $largest
+	ranges = $ranges
+	{ lines: lines.keep_if(|line| (infinite and line.line > largest) or ranges.any(|range| line.line >= range.start and line.line <= range.end)), problems: $problems }
 }
 
 ## Asciidoctor documents `N`, `N..M`, `N..` and `N..-1`. Any other entry is

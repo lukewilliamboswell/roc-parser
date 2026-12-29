@@ -291,7 +291,7 @@ view_certificate = |view| {
 		if $prefix == "" {
 			$prefix = layered_delimiter("", view.source, view.source_before, view.source_after, "")
 		} else {
-			while view.source_before.any(|attr| attr.value.contains($prefix)) or view.source_after.any(|attr| attr.value.contains($prefix)) {
+			while contains_delimiter(view.source_before, $prefix) or contains_delimiter(view.source_after, $prefix) {
 				$prefix = $prefix.concat("\u(1)")
 			}
 		}
@@ -308,7 +308,7 @@ view_certificate = |view| {
 			}
 		}
 	}
-	while view.appended.any(|attr| attr.value.contains($prefix)) {
+	while contains_delimiter(view.appended, $prefix) {
 		$prefix = $prefix.concat("\u(1)")
 	}
 	$prefix
@@ -2265,7 +2265,7 @@ quote_view = |input, attrs, g| {
 	}
 	certified = attrs.source_prefix != "" and attrs.prefix != "" and attrs.prefix.to_utf8().all(|byte| byte == 1)
 	var $prefix = if (certified and attrs.source_prefix.count_utf8_bytes() > attrs.prefix.count_utf8_bytes()) attrs.source_prefix else attrs.prefix
-	while input.contains($prefix) or (!certified and (attrs.source_before.any(|attr| attr.value.contains($prefix)) or attrs.source.any(|attr| attr.value.contains($prefix)) or attrs.source_after.any(|attr| attr.value.contains($prefix)))) or attrs.appended.any(|attr| attr.value.contains($prefix)) {
+	while input.contains($prefix) or (!certified and (contains_delimiter(attrs.source_before, $prefix) or contains_delimiter(attrs.source, $prefix) or contains_delimiter(attrs.source_after, $prefix))) or contains_delimiter(attrs.appended, $prefix) {
 		$prefix = $prefix.concat("\u(1)")
 	}
 	var $tags = []
@@ -2818,11 +2818,13 @@ safe_prefix = |value, prefix| {
 layered_delimiter : Str, List({ name : Str, value : Str }), List({ name : Str, value : Str }), List({ name : Str, value : Str }), Str -> Str
 layered_delimiter = |source, attrs, before, after, certificate| {
 	var $prefix = if (certificate == "") "\u(1)" else certificate
-	while source.contains($prefix) or (certificate == "" and [before, attrs, after].any(|part| part.any(|attr| attr.value.contains($prefix)))) {
+	while source.contains($prefix) or (certificate == "" and (contains_delimiter(before, $prefix) or contains_delimiter(attrs, $prefix) or contains_delimiter(after, $prefix))) {
 		$prefix = $prefix.concat("\u(1)")
 	}
 	$prefix
 }
+
+contains_delimiter = |attrs, delimiter| attrs.any(|attr| attr.value.contains(delimiter))
 
 certified_delimiter : Str, List({ name : Str, value : Str }), Str -> Str
 certified_delimiter = |source, attrs, certificate| {
@@ -2842,7 +2844,7 @@ attribute_delimiter = |source, attrs, prefix| {
 		return prefix
 	}
 	var $delimiter = "\u(1)"
-	while source.contains($delimiter) or attrs.any(|attr| attr.value.contains($delimiter)) {
+	while source.contains($delimiter) or contains_delimiter(attrs, $delimiter) {
 		$delimiter = $delimiter.concat("\u(1)")
 	}
 	$delimiter

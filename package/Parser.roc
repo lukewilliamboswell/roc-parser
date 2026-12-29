@@ -62,7 +62,7 @@ Parser(input, a, p) :: { fun : input -> ParserStep(input, a, p) }.{
 		Bytes : List(U8)
 
 		## Byte-parser failures extended by the surrounding grammar's own tags.
-		Problem(p) : [UnexpectedEnd, ExpectedPredicate, ExpectedByte(U8), ExpectedBytes(List(U8)), InvalidUtf8, ExpectedDigit, IntegerOverflow(U64), ..p]
+		ByteProblem(p) : [UnexpectedEnd, ExpectedPredicate, ExpectedByte(U8), ExpectedBytes(List(U8)), InvalidUtf8, ExpectedDigit, IntegerOverflow(U64), ..p]
 
 		## Match one UTF-8 code unit when it satisfies the given predicate.
 		##
@@ -75,7 +75,7 @@ Parser(input, a, p) :: { fun : input -> ParserStep(input, a, p) }.{
 		## expect (Parser.Utf8.codeunit_satisfies(is_digit)).parse_str("0") == Ok('0')
 		## expect (Parser.Utf8.codeunit_satisfies(is_digit)).parse_str("*").is_err()
 		## ```
-		codeunit_satisfies : (U8 -> Bool) -> Parser(Bytes, U8, Problem(p))
+		codeunit_satisfies : (U8 -> Bool) -> Parser(Bytes, U8, ByteProblem(p))
 		codeunit_satisfies = |check| {
 			Parser.custom(
 				|input| {
@@ -108,7 +108,7 @@ Parser(input, a, p) :: { fun : input -> ParserStep(input, a, p) }.{
 		## expect at_sign.parse_str("@") == Ok(AtSign)
 		## expect (at_sign).run_str("$").is_err()
 		## ```
-		codeunit : U8 -> Parser(Bytes, U8, Problem(p))
+		codeunit : U8 -> Parser(Bytes, U8, ByteProblem(p))
 		codeunit = |expected_code_unit| {
 			Parser.custom(
 				|input| {
@@ -127,7 +127,7 @@ Parser(input, a, p) :: { fun : input -> ParserStep(input, a, p) }.{
 		}
 
 		## Match an exact sequence of UTF-8 bytes and return them.
-		utf8 : List(U8) -> Parser(Bytes, List(U8), Problem(p))
+		utf8 : List(U8) -> Parser(Bytes, List(U8), ByteProblem(p))
 		utf8 = |expected_string| {
 			# Implemented manually instead of a sequence of codeunits
 			# to compare the entire expected byte sequence at once
@@ -150,7 +150,7 @@ Parser(input, a, p) :: { fun : input -> ParserStep(input, a, p) }.{
 		## expect (Parser.Utf8.string("Foo")).parse_str("Foo") == Ok("Foo")
 		## expect (Parser.Utf8.string("Foo")).parse_str("Bar").is_err()
 		## ```
-		string : Str -> Parser(Bytes, Str, Problem(p))
+		string : Str -> Parser(Bytes, Str, ByteProblem(p))
 		string = |expected_string| {
 			utf8(expected_string.to_utf8())
 				.map(
@@ -166,7 +166,7 @@ Parser(input, a, p) :: { fun : input -> ParserStep(input, a, p) }.{
 		## expect (Parser.Utf8.any_codeunit({})).parse_str("a") == Ok('a')
 		## expect (Parser.Utf8.any_codeunit({})).parse_str("$") == Ok('$')
 		## ```
-		any_codeunit : {} -> Parser(Bytes, U8, Problem(p))
+		any_codeunit : {} -> Parser(Bytes, U8, ByteProblem(p))
 		any_codeunit = |{}| codeunit_satisfies(|_| True)
 
 		## Consume the rest of the input and return it as bytes; never fails.
@@ -177,7 +177,7 @@ Parser(input, a, p) :: { fun : input -> ParserStep(input, a, p) }.{
 		##     Parser.Utf8.rest({}).parse(bytes) == Ok(bytes)
 		## }
 		## ```
-		rest : {} -> Parser(Bytes, Bytes, Problem(p))
+		rest : {} -> Parser(Bytes, Bytes, ByteProblem(p))
 		rest = |{}| Parser.custom(
 			|input| {
 				Ok({ value: input, rest: [] })
@@ -185,7 +185,7 @@ Parser(input, a, p) :: { fun : input -> ParserStep(input, a, p) }.{
 		)
 
 		## Consume the rest of the input as a `Str`, failing if the bytes are not valid UTF-8.
-		rest_str : {} -> Parser(Bytes, Str, Problem(p))
+		rest_str : {} -> Parser(Bytes, Str, ByteProblem(p))
 		rest_str = |{}| Parser.custom(
 			|field_utf8ing| {
 				match Str.from_utf8(field_utf8ing) {
@@ -204,7 +204,7 @@ Parser(input, a, p) :: { fun : input -> ParserStep(input, a, p) }.{
 		## expect (Parser.Utf8.digit({})).parse_str("0") == Ok(0)
 		## expect (Parser.Utf8.digit({})).parse_str("not a digit").is_err()
 		## ```
-		digit : {} -> Parser(Bytes, U64, Problem(p))
+		digit : {} -> Parser(Bytes, U64, ByteProblem(p))
 		digit = |{}|
 			Parser.custom(
 				|input| {
@@ -230,7 +230,7 @@ Parser(input, a, p) :: { fun : input -> ParserStep(input, a, p) }.{
 		## expect (Parser.Utf8.digits({})).parse_str("0123") == Ok(123)
 		## expect (Parser.Utf8.digits({})).parse_str("not a digit").is_err()
 		## ```
-		digits : {} -> Parser(Bytes, U64, Problem(p))
+		digits : {} -> Parser(Bytes, U64, ByteProblem(p))
 		digits = |{}| Parser.custom(
 			|input| {
 				var $i = 0
@@ -374,7 +374,7 @@ Parser(input, a, p) :: { fun : input -> ParserStep(input, a, p) }.{
 		## name_char = Parser.Utf8.ByteClass.from_predicate(|b| (b >= 'a' and b <= 'z') or b == '-')
 		## expect (Parser.Utf8.span_class(name_char)).run_str("foo-bar=1").map_ok(|r| r.rest) == Ok("=1")
 		## ```
-		span_class : ByteClass -> Parser(Bytes, Bytes, Problem(p))
+		span_class : ByteClass -> Parser(Bytes, Bytes, ByteProblem(p))
 		span_class = |class| Parser.custom(
 			|input| {
 				n = scan_class(input, 0, class, False)

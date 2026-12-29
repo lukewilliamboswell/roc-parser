@@ -870,7 +870,8 @@ typed_step = |parse_row, initial, bytes, end| {
 		match next.outcome {
 			Item(fields) => {
 				if !$state.header_read {
-					$state = { ..$state, header: fields.map(|cell| if ($state.mode == Normalized) normalize_name(cell) else Str.from_utf8_lossy(cell)), header_read: True }
+					mode = $state.mode
+					$state = { ..$state, header: fields.map(|cell| if (mode == Normalized) normalize_name(cell) else Str.from_utf8_lossy(cell)), header_read: True }
 				} else if fields != [[]] {
 					if $state.mode != Absent and fields.len() != $state.header.len() {
 						error = stream_location(next.state, csv_error({ record: next.state.record - 1, field: smaller(fields.len(), $state.header.len()) + 1, line: 0, column: 0, problem: width_problem(fields.len(), $state.header.len()) }))
