@@ -810,7 +810,8 @@ parse_fields = |bytes, base, initial| {
 		}
 		name_bytes = bytes.sublist({ start: $pos, len: name_end - $pos })
 		value = bytes.sublist({ start: $start, len: $trimmed_end - $start })
-		text = Str.from_utf8(value).map_err(|_| { offset: base + $start, problem: InvalidFieldEncoding })?
+		offset = base + $start
+		text = Str.from_utf8(value).map_err(|_| { offset, problem: InvalidFieldEncoding })?
 		name = Str.from_utf8(name_bytes) ?? ""
 		$headers = $headers.append({ name, value: text })
 		match field_kind(name_bytes) {

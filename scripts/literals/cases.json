@@ -40,7 +40,7 @@
   },
   {
     "name": "custom-combinator",
-    "body": "Count := { value : U64 }.{\n    from_quote : Str -> Try(Count, [BadQuotedBytes(Str)])\n    from_quote = |source| Parser.Quotation.check({ parser: Parser.Utf8.digits({}), source }).map_ok(|value| Count.{ value })\n}\ncount : Count\ncount = \"42\"\nvalue = count.value == 42\n",
+    "body": "Count := { value : U64 }.{\n    from_quote : Str -> Try(Count, [BadQuotedBytes(Str)])\n    from_quote = |source| Parser.Quotation.check({ parser: Parser.Utf8.digits({}), source }).map_ok(|number| Count.{ value: number })\n}\ncount : Count\ncount = \"42\"\nvalue = count.value == 42\n",
     "errors": [],
     "assets": {}
   },
@@ -383,7 +383,7 @@
   },
   {
     "name": "custom-combinator-trailing",
-    "body": "Count := { value : U64 }.{\n    from_quote : Str -> Try(Count, [BadQuotedBytes(Str)])\n    from_quote = |source| Parser.Quotation.check({ parser: Parser.Utf8.digits({}), source }).map_ok(|value| Count.{ value })\n}\nvalue : Count\nvalue = \"42x\"\n",
+    "body": "Count := { value : U64 }.{\n    from_quote : Str -> Try(Count, [BadQuotedBytes(Str)])\n    from_quote = |source| Parser.Quotation.check({ parser: Parser.Utf8.digits({}), source }).map_ok(|number| Count.{ value: number })\n}\nvalue : Count\nvalue = \"42x\"\n",
     "errors": [
       "invalid string",
       "parser",
@@ -577,13 +577,13 @@
   },
   {
     "name": "markup-exact-explicit-and-template",
-    "body": "ExactHtml := { parsed : Markup.Parsed }.{\n from_quote : Str -> Try(ExactHtml, [BadQuotedBytes(Str)])\n from_quote = |source| Html.Fragment.validate({ source, options: { exact_structure: True } }).map_err(|failure| BadQuotedBytes(Str.inspect(failure))).map_ok(|fragment| ExactHtml.{ parsed: fragment.parsed })\n}\nfragment : ExactHtml\nfragment = \"<table><tbody><tr><td>x</td></tr></tbody></table>\"\nplan = Parser.Quotation.require(Html.parse_segments([\"<select><button><selectedcontent></selectedcontent></button><option>\", \"</option></select>\"], { exact_structure: True }).map_err(|InvalidMarkup(error)| BadQuotedBytes(Str.inspect(error))))\nspan_ok = match Html.parse_fragment(\"before<table>outside<tr><td>inside</td></tr></table>\", { exact_structure: True, recovery: Browser }) {\n Err(InvalidMarkup({ problem: HtmlStructure({ reason: ReparentedContent, span }), location, .. })) => span == { start: 13, end: 20 } and Parser.Diagnostic.line_column(location) == Ok({ line: 1, column: 14 })\n _ => False\n}\nvalue = fragment.parsed.tree.roots.len() == 1 and plan.metadata().slots.len() == 2 and span_ok\n",
+    "body": "ExactHtml := { parsed : Markup.Parsed }.{\n from_quote : Str -> Try(ExactHtml, [BadQuotedBytes(Str)])\n from_quote = |source| Html.Fragment.validate({ source, options: { exact_structure: True } }).map_err(|failure| BadQuotedBytes(Str.inspect(failure))).map_ok(|validated| ExactHtml.{ parsed: validated.parsed })\n}\nfragment : ExactHtml\nfragment = \"<table><tbody><tr><td>x</td></tr></tbody></table>\"\nplan = Parser.Quotation.require(Html.parse_segments([\"<select><button><selectedcontent></selectedcontent></button><option>\", \"</option></select>\"], { exact_structure: True }).map_err(|InvalidMarkup(error)| BadQuotedBytes(Str.inspect(error))))\nspan_ok = match Html.parse_fragment(\"before<table>outside<tr><td>inside</td></tr></table>\", { exact_structure: True, recovery: Browser }) {\n Err(InvalidMarkup({ problem: HtmlStructure({ reason: ReparentedContent, span }), location, .. })) => span == { start: 13, end: 20 } and Parser.Diagnostic.line_column(location) == Ok({ line: 1, column: 14 })\n _ => False\n}\nvalue = fragment.parsed.tree.roots.len() == 1 and plan.metadata().slots.len() == 2 and span_ok\n",
     "errors": [],
     "assets": {}
   },
   {
     "name": "markup-exact-p-close",
-    "body": "ExactHtml := { parsed : Markup.Parsed }.{\n from_quote : Str -> Try(ExactHtml, [BadQuotedBytes(Str)])\n from_quote = |source| Html.Fragment.validate({ source, options: { exact_structure: True } }).map_err(|failure| BadQuotedBytes(Str.inspect(failure))).map_ok(|fragment| ExactHtml.{ parsed: fragment.parsed })\n}\nvalue : ExactHtml\nvalue = \"<p><div></div></p>\"\n",
+    "body": "ExactHtml := { parsed : Markup.Parsed }.{\n from_quote : Str -> Try(ExactHtml, [BadQuotedBytes(Str)])\n from_quote = |source| Html.Fragment.validate({ source, options: { exact_structure: True } }).map_err(|failure| BadQuotedBytes(Str.inspect(failure))).map_ok(|validated| ExactHtml.{ parsed: validated.parsed })\n}\nvalue : ExactHtml\nvalue = \"<p><div></div></p>\"\n",
     "errors": [
       "invalid string",
       "HtmlStructure",
@@ -593,7 +593,7 @@
   },
   {
     "name": "markup-exact-tbody",
-    "body": "ExactHtml := { parsed : Markup.Parsed }.{\n from_quote : Str -> Try(ExactHtml, [BadQuotedBytes(Str)])\n from_quote = |source| Html.Fragment.validate({ source, options: { exact_structure: True } }).map_err(|failure| BadQuotedBytes(Str.inspect(failure))).map_ok(|fragment| ExactHtml.{ parsed: fragment.parsed })\n}\nvalue : ExactHtml\nvalue = \"<table><tr><td>x</td></tr></table>\"\n",
+    "body": "ExactHtml := { parsed : Markup.Parsed }.{\n from_quote : Str -> Try(ExactHtml, [BadQuotedBytes(Str)])\n from_quote = |source| Html.Fragment.validate({ source, options: { exact_structure: True } }).map_err(|failure| BadQuotedBytes(Str.inspect(failure))).map_ok(|validated| ExactHtml.{ parsed: validated.parsed })\n}\nvalue : ExactHtml\nvalue = \"<table><tr><td>x</td></tr></table>\"\n",
     "errors": [
       "invalid string",
       "HtmlStructure",
@@ -604,7 +604,7 @@
   },
   {
     "name": "markup-exact-explicit-end",
-    "body": "ExactHtml := { parsed : Markup.Parsed }.{\n from_quote : Str -> Try(ExactHtml, [BadQuotedBytes(Str)])\n from_quote = |source| Html.Fragment.validate({ source, options: { exact_structure: True } }).map_err(|failure| BadQuotedBytes(Str.inspect(failure))).map_ok(|fragment| ExactHtml.{ parsed: fragment.parsed })\n}\nvalue : ExactHtml\nvalue = \"<p>x\"\n",
+    "body": "ExactHtml := { parsed : Markup.Parsed }.{\n from_quote : Str -> Try(ExactHtml, [BadQuotedBytes(Str)])\n from_quote = |source| Html.Fragment.validate({ source, options: { exact_structure: True } }).map_err(|failure| BadQuotedBytes(Str.inspect(failure))).map_ok(|validated| ExactHtml.{ parsed: validated.parsed })\n}\nvalue : ExactHtml\nvalue = \"<p>x\"\n",
     "errors": [
       "invalid string",
       "HtmlStructure",
@@ -614,7 +614,7 @@
   },
   {
     "name": "markup-browser-exact-cr-references",
-    "body": "ReportedHtml := { parsed : Markup.Parsed }.{\n from_quote : Str -> Try(ReportedHtml, [BadQuotedBytes(Str)])\n from_quote = |source| Html.Fragment.validate({ source, options: { recovery: Browser, exact_structure: True } }).map_err(|failure| BadQuotedBytes(Str.inspect(failure))).map_ok(|fragment| ReportedHtml.{ parsed: fragment.parsed })\n}\nfragment : ReportedHtml\nfragment = \"<p title='a&#13;b'>a&#13;b</p>\"\nvalue = {\n root = fragment.parsed.tree.roots.first() ?? crash \"missing paragraph\"\n node = fragment.parsed.tree.nodes.get(root) ?? crash \"missing root\"\n attribute = node.attributes.first() ?? crash \"missing title\"\n fragment.parsed.tree.text(root) == \"a\\rb\" and attribute.value == \"a\\rb\" and fragment.parsed.diagnostics.len() == 2\n}\n",
+    "body": "ReportedHtml := { parsed : Markup.Parsed }.{\n from_quote : Str -> Try(ReportedHtml, [BadQuotedBytes(Str)])\n from_quote = |source| Html.Fragment.validate({ source, options: { recovery: Browser, exact_structure: True } }).map_err(|failure| BadQuotedBytes(Str.inspect(failure))).map_ok(|validated| ReportedHtml.{ parsed: validated.parsed })\n}\nfragment : ReportedHtml\nfragment = \"<p title='a&#13;b'>a&#13;b</p>\"\nvalue = {\n root = fragment.parsed.tree.roots.first() ?? crash \"missing paragraph\"\n node = fragment.parsed.tree.nodes.get(root) ?? crash \"missing root\"\n attribute = node.attributes.first() ?? crash \"missing title\"\n fragment.parsed.tree.text(root) == \"a\\rb\" and attribute.value == \"a\\rb\" and fragment.parsed.diagnostics.len() == 2\n}\n",
     "errors": [],
     "assets": {}
   },
@@ -630,13 +630,13 @@
   },
   {
     "name": "markup-canonical-foreign-spelling",
-    "body": "CanonicalHtml := { parsed : Markup.Parsed }.{\n from_quote : Str -> Try(CanonicalHtml, [BadQuotedBytes(Str)])\n from_quote = |source| Html.Fragment.validate({ source, options: { exact_structure: True, strict_foreign_spelling: True } }).map_err(|failure| BadQuotedBytes(Str.inspect(failure))).map_ok(|fragment| CanonicalHtml.{ parsed: fragment.parsed })\n}\nfragment : CanonicalHtml\nfragment = \"<svg viewBox='0 0 1 1'><linearGradient></linearGradient><foreignObject><DIV ID='x'>text</DIV></foreignObject></svg>\"\nvalue = fragment.parsed.tree.roots.len() == 1\n",
+    "body": "CanonicalHtml := { parsed : Markup.Parsed }.{\n from_quote : Str -> Try(CanonicalHtml, [BadQuotedBytes(Str)])\n from_quote = |source| Html.Fragment.validate({ source, options: { exact_structure: True, strict_foreign_spelling: True } }).map_err(|failure| BadQuotedBytes(Str.inspect(failure))).map_ok(|validated| CanonicalHtml.{ parsed: validated.parsed })\n}\nfragment : CanonicalHtml\nfragment = \"<svg viewBox='0 0 1 1'><linearGradient></linearGradient><foreignObject><DIV ID='x'>text</DIV></foreignObject></svg>\"\nvalue = fragment.parsed.tree.roots.len() == 1\n",
     "errors": [],
     "assets": {}
   },
   {
     "name": "markup-noncanonical-foreign-attribute",
-    "body": "CanonicalHtml := { parsed : Markup.Parsed }.{\n from_quote : Str -> Try(CanonicalHtml, [BadQuotedBytes(Str)])\n from_quote = |source| Html.Fragment.validate({ source, options: { exact_structure: True, strict_foreign_spelling: True } }).map_err(|failure| BadQuotedBytes(Str.inspect(failure))).map_ok(|fragment| CanonicalHtml.{ parsed: fragment.parsed })\n}\nvalue : CanonicalHtml\nvalue = \"<svg viewbox='0 0 1 1'></svg>\"\n",
+    "body": "CanonicalHtml := { parsed : Markup.Parsed }.{\n from_quote : Str -> Try(CanonicalHtml, [BadQuotedBytes(Str)])\n from_quote = |source| Html.Fragment.validate({ source, options: { exact_structure: True, strict_foreign_spelling: True } }).map_err(|failure| BadQuotedBytes(Str.inspect(failure))).map_ok(|validated| CanonicalHtml.{ parsed: validated.parsed })\n}\nvalue : CanonicalHtml\nvalue = \"<svg viewbox='0 0 1 1'></svg>\"\n",
     "errors": [
       "invalid string",
       "NonCanonicalName",
@@ -647,7 +647,7 @@
   },
   {
     "name": "markup-noncanonical-foreign-end",
-    "body": "CanonicalHtml := { parsed : Markup.Parsed }.{\n from_quote : Str -> Try(CanonicalHtml, [BadQuotedBytes(Str)])\n from_quote = |source| Html.Fragment.validate({ source, options: { exact_structure: True, strict_foreign_spelling: True } }).map_err(|failure| BadQuotedBytes(Str.inspect(failure))).map_ok(|fragment| CanonicalHtml.{ parsed: fragment.parsed })\n}\nvalue : CanonicalHtml\nvalue = \"<svg><linearGradient></lineargradient></svg>\"\n",
+    "body": "CanonicalHtml := { parsed : Markup.Parsed }.{\n from_quote : Str -> Try(CanonicalHtml, [BadQuotedBytes(Str)])\n from_quote = |source| Html.Fragment.validate({ source, options: { exact_structure: True, strict_foreign_spelling: True } }).map_err(|failure| BadQuotedBytes(Str.inspect(failure))).map_ok(|validated| CanonicalHtml.{ parsed: validated.parsed })\n}\nvalue : CanonicalHtml\nvalue = \"<svg><linearGradient></lineargradient></svg>\"\n",
     "errors": [
       "invalid string",
       "NonCanonicalName",

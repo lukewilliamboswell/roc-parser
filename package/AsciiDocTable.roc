@@ -328,7 +328,8 @@ parse_environment = |source, attrs| {
 		if current.rowspan > 1 {
 			$pending = $pending.append({ remaining: current.rowspan - 1, width: current.colspan })
 		}
-		occupied = $active.fold(0.U64, |sum, span| if (sum > $columns.len() or span.width > $columns.len()) $columns.len() + 1 else sum + span.width)
+		column_count = $columns.len()
+		occupied = $active.fold(0.U64, |sum, span| if (sum > column_count or span.width > column_count) column_count + 1 else sum + span.width)
 		if $visits + occupied >= $columns.len() {
 			if $visits + occupied == $columns.len() {
 				$rows = $rows.append($row)

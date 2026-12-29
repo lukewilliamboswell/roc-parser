@@ -14,7 +14,9 @@ Use https://github.com/roc-lang/roc/releases/tag/0.1.0[Roc 0.1.0] on
 `PATH` as `roc` for the package, examples, benchmarks and documentation.
 CI and release jobs use the shared `setup-roc` installer, which checks
 the archive size and SHA-256. Blueprint provides the same version as
-`roc-stable` for scripts and fuzz targets.
+`roc-stable` for scripts and roc-star targets, including fuzz tests,
+allocation probes and scaling workloads. The pinned roc-star and rocsat
+use mutable captures that recent nightlies reject.
 
 Run `blueprint run check` to reproduce CI. To test a compiler change,
 put the candidate first on `PATH` and run the same command. Test fuzz

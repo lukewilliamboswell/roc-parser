@@ -1212,7 +1212,8 @@ dedent = |source| {
 			}
 		}
 	}
-	Str.join_with(lines.map(|line| drop_text(line, if ($n == 999999) 0 else $n)), "\n")
+	indent = if ($n == 999999) 0 else $n
+	Str.join_with(lines.map(|line| drop_text(line, indent)), "\n")
 }
 
 # Asciidoctor's verbatim content model: listing (and source), literal and

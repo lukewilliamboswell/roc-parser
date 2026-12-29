@@ -33,6 +33,8 @@ jobs:
     needs: nightly
     permissions:
       contents: read
+      # Required by the shared workflow’s report job even when disabled below.
+      issues: write
     uses: lukewilliamboswell/roc-automation/.github/workflows/release-compatibility.yml@5972e4b0211283afbe4dc159477dc81e0975ac76
     with:
       roc-version: ${{ needs.nightly.outputs.tag }}

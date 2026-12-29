@@ -1,0 +1,34 @@
+= roc-parser 10.0.0
+
+== Upgrade from 9.0.0
+
+Update the `parser` URL in your application header. If you name the
+UTF-8 parser error type in a signature, replace `Parser.Utf8.Problem(p)`
+with `Parser.Utf8.ByteProblem(p)`. The error tags and the outer
+`Parser.Problem(p)` type are unchanged.
+
+This release fixes compiler errors about closing over a variable and
+shadowing type names on Roc nightly-2026-12-28-23ebd0a. It also supports
+Roc 0.1.0.
+
+== Use this release
+
+Use the compiler listed under Compilers. Save this example as `main.roc`.
+
+[source,roc]
+----
+app [main!] {
+    cli: platform "https://github.com/roc-lang/basic-cli/releases/download/0.29.0/9WyaGWRAjfxQYBS6Q1BkXR3F1mauDvLUzQDaQmLVAWWC.tar.zst",
+    parser: "{package-url}",
+}
+
+import cli.Stdout
+import parser.CSV
+
+main! = |_args| {
+    table = CSV.parse_str("id,name\n1,Ada\n", {})?
+    Stdout.line!(table.records.len().to_str())
+}
+----
+
+Run `roc main.roc`. The program prints `2` because both lines are records.

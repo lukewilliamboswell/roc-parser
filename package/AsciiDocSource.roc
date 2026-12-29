@@ -1042,7 +1042,8 @@ expect {
 		$i = $i + 1
 	}
 	Store(final) = $store
-	AsciiDocSource.materialize($store) == $model and AsciiDocSource.len(retained) == 512 and AsciiDocSource.len($store) == 256 and $model.all(|a| AsciiDocSource.lookup($store, a.name) == Ok(a.value)) and height(final.names) < 16
+	store = $store
+	AsciiDocSource.materialize(store) == $model and AsciiDocSource.len(retained) == 512 and AsciiDocSource.len(store) == 256 and $model.all(|a| AsciiDocSource.lookup(store, a.name) == Ok(a.value)) and height(final.names) < 16
 }
 
 expect {
@@ -1182,15 +1183,18 @@ expect {
 			}
 		}
 		Store(snapshot) = $store
+		store = $store
+		model = $model
 		$ok = $ok and (
 			match snapshot.seed_values {
 				Ok(values) => values == $model
 				Err(_) => True
 			}
-		) and AsciiDocSource.materialize($store) == $model and AsciiDocSource.len($store) == $model.len() and names.all(|key| AsciiDocSource.lookup($store, key) == first_attribute($model, key)) and AsciiDocSource.prefix($store).count_utf8_bytes() == $model.fold(0.U64, |run, a| U64.max(run, value_run(a.value))) + 1 and AsciiDocSource.tag_attributes(AsciiDocSource.index($store)) == $model.keep_if(|a| a.name.starts_with("__inline-tag:"))
+		) and AsciiDocSource.materialize(store) == model and AsciiDocSource.len(store) == model.len() and names.all(|key| AsciiDocSource.lookup(store, key) == first_attribute(model, key)) and AsciiDocSource.prefix(store).count_utf8_bytes() == model.fold(0.U64, |run, a| U64.max(run, value_run(a.value))) + 1 and AsciiDocSource.tag_attributes(AsciiDocSource.index(store)) == model.keep_if(|a| a.name.starts_with("__inline-tag:"))
 		if $i % 19 == 0 {
 			delta = AsciiDocSource.changed_names(AsciiDocSource.index($before), AsciiDocSource.index($store)) ?? []
-			$ok = $ok and delta.len() == $changed.len() and delta.all(|key| $changed.contains(key))
+			changed = $changed
+			$ok = $ok and delta.len() == changed.len() and delta.all(|key| changed.contains(key))
 			$before = $store
 			$changed = []
 		}

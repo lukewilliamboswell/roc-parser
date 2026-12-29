@@ -80,7 +80,7 @@ expect (entry).parse_str("12:30 DEBUG hello").is_err()
 # end::tests[]
 
 # tag::file[]
-Problem : { line : U64, problem : Parser.Problem(Parser.Utf8.Problem([NoSuchTime])) }
+Problem : { line : U64, problem : Parser.Problem(Parser.Utf8.ByteProblem([NoSuchTime])) }
 
 parse_log : Str -> Try(List(Entry), Problem)
 parse_log = |text| {

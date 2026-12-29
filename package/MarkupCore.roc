@@ -232,12 +232,13 @@ MarkupCore :: [].{
 				$index = $index + block_bytes
 			}
 		}
+		checkpoints = $checkpoints
 		diagnostics.map(
 			|diagnostic| match diagnostic.location {
 				ByteOffset(offset) => {
 					end = U64.min(offset, bytes.len())
-					block = U64.min($checkpoints.len(), end // block_bytes)
-					point = if (block == 0) first else $checkpoints.get(block - 1) ?? first
+					block = U64.min(checkpoints.len(), end // block_bytes)
+					point = if (block == 0) first else checkpoints.get(block - 1) ?? first
 					at = position_from(bytes, block * block_bytes, point, end)
 					location = match coordinates {
 						WithOffset => Text({ offset, line: at.line, column: at.column })

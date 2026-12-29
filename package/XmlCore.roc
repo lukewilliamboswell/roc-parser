@@ -592,7 +592,7 @@ Limits : { depth : U64, elements : U64, attributes : U64, namespaces : Bool }
 ## (or `no_start`) and the most recent event began, and the element count.
 Cursor : { pos : U64, open : List({ start : U64, end : U64 }), pending_end : Bool, closed : Bool, start : U64, at : U64, elements : U64 }
 
-StartTag : {
+ParsedStartTag : {
 	name : Str,
 	attributes : List(XmlCore.Attribute),
 	empty : Bool,
@@ -1486,7 +1486,7 @@ truncate = |nodes, len| {
 }
 
 # See https://www.w3.org/TR/xml/#NT-STag and https://www.w3.org/TR/xml/#NT-EmptyElemTag
-parse_start_tag : Str, List(U8), U64, U64 -> Try(StartTag, ReadFailure)
+parse_start_tag : Str, List(U8), U64, U64 -> Try(ParsedStartTag, ReadFailure)
 parse_start_tag = |src, bytes, start, max_attributes| {
 	name =
 		match parse_name(src, bytes, start + 1) {
@@ -2663,7 +2663,8 @@ fold_source_impl = |src, bytes, limits, initial, on_event| {
 	}
 	if starts_with_at(bytes, $pos, "<?xml".to_utf8()) and is_space_at(bytes, $pos + 5) {
 		declaration = parse_xml_declaration(bytes, $pos).map_err(|failure| Failed(failure))?
-		$state = on_event($state, Declaration({ start: $pos, end: declaration.pos })).map_err(|problem| Rejected(problem, $pos))?
+		start = $pos
+		$state = on_event($state, Declaration({ start: start, end: declaration.pos })).map_err(|problem| Rejected(problem, start))?
 		$pos = declaration.pos
 	}
 	while True {
@@ -3545,7 +3546,7 @@ expect [
 	},
 )
 
-DirectTag : [Start(StartTag), End({ name : Str, pos : U64 }), Fallback]
+DirectTag : [Start(ParsedStartTag), End({ name : Str, pos : U64 }), Fallback]
 
 # Parse directly from the current bounded source. Only a complete successful
 # token takes this path; unfinished or malformed syntax keeps the incremental

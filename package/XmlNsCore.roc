@@ -865,8 +865,10 @@ own_encode_problem = |problem| match problem {
 	InvalidChar(value) => InvalidChar(value)
 }
 
+encode_error = |problem, path| Unrenderable(Diagnostic.{ problem: own_encode_problem(problem), location: Unavailable(GeneratedValue), path: DiagnosticOwnership.own_path((path).map(|part| Key(part))) })
+
 unrenderable : XmlNsCore.EncodeProblem, List(Str) -> Try(_, EncodeError)
-unrenderable = |problem, path| Err(Unrenderable(Diagnostic.{ problem: own_encode_problem(problem), location: Unavailable(GeneratedValue), path: DiagnosticOwnership.own_path((path).map(|part| Key(part))) }))
+unrenderable = |problem, path| Err(encode_error(problem, path))
 
 bind : Bound, Str, XmlNsCore.Namespace -> Bound
 bind = |bound, key, namespace| {
@@ -935,19 +937,21 @@ render_as_read = |start, root, order| {
 			}
 
 			Enter(Text(text)) => {
-				$out = escape_text($out, text).map_err(|problem| Unrenderable(Diagnostic.{ problem: own_encode_problem(problem), location: Unavailable(GeneratedValue), path: DiagnosticOwnership.own_path(($path).map(|part| Key(part))) }))?
+				path = $path
+				$out = escape_text($out, text).map_err(|problem| encode_error(problem, path))?
 			}
 
 			Enter(Element(element)) => {
 				written = written_name(element.name.prefix, element.name.local)
 				$path = $path.append(written)
+				path = $path
 				check_name(element.name.prefix, element.name.local, $path)?
 				mark = $bound.entries.len()
 				$out = $out.append('<').concat(written.to_utf8())
 				for binding in element.bindings {
 					declared = check_binding(binding, $path)?
 					$bound = bind($bound, declared.key, binding.namespace)
-					$out = write_attribute($out, declared.attribute, namespace_str(binding.namespace)).map_err(|problem| Unrenderable(Diagnostic.{ problem: own_encode_problem(problem), location: Unavailable(GeneratedValue), path: DiagnosticOwnership.own_path(($path).map(|part| Key(part))) }))?
+					$out = write_attribute($out, declared.attribute, namespace_str(binding.namespace)).map_err(|problem| encode_error(problem, path))?
 				}
 				key = match element.name.prefix {
 					Prefix(prefix) => prefix
@@ -958,7 +962,7 @@ render_as_read = |start, root, order| {
 				}
 				attributes = ordered(element.attributes, order)
 				if attributes.len() > 1 {
-					check_unique(attributes).map_err(|_| Unrenderable(Diagnostic.{ problem: own_encode_problem(DuplicateAttribute(written_name_of(attributes))), location: Unavailable(GeneratedValue), path: DiagnosticOwnership.own_path(($path).map(|part| Key(part))) }))?
+					check_unique(attributes).map_err(|_| encode_error(DuplicateAttribute(written_name_of(attributes)), path))?
 				}
 				for attribute in attributes {
 					check_name(attribute.name.prefix, attribute.name.local, $path)?
@@ -970,7 +974,7 @@ render_as_read = |start, root, order| {
 					if !in_scope {
 						return unrenderable(UnboundNamespace(namespace_str(attribute.name.namespace)), $path)
 					}
-					$out = write_attribute($out, written_name(attribute.name.prefix, attribute.name.local), attribute.value).map_err(|problem| Unrenderable(Diagnostic.{ problem: own_encode_problem(problem), location: Unavailable(GeneratedValue), path: DiagnosticOwnership.own_path(($path).map(|part| Key(part))) }))?
+					$out = write_attribute($out, written_name(attribute.name.prefix, attribute.name.local), attribute.value).map_err(|problem| encode_error(problem, path))?
 				}
 				if element.children.is_empty() {
 					$out = $out.append('/').append('>')
@@ -1055,12 +1059,14 @@ render_with_table = |start, root, order, entries| {
 			}
 
 			Enter(Text(text)) => {
-				$out = escape_text($out, text).map_err(|problem| Unrenderable(Diagnostic.{ problem: own_encode_problem(problem), location: Unavailable(GeneratedValue), path: DiagnosticOwnership.own_path(($path).map(|part| Key(part))) }))?
+				path = $path
+				$out = escape_text($out, text).map_err(|problem| encode_error(problem, path))?
 			}
 
 			Enter(Element(element)) => {
 				prefix = table_prefix($prefix_of, element.name.namespace, True)
 				$path = $path.append(written_name(element.name.prefix, element.name.local))
+				path = $path
 				local_ok = is_ncname(element.name.local)
 				if !local_ok {
 					return unrenderable(InvalidName(element.name.local), $path)
@@ -1074,18 +1080,18 @@ render_with_table = |start, root, order, entries| {
 				$out = $out.append('<').concat(written.to_utf8())
 				outer_default = $default
 				if prefix == Ok("") and $default != element.name.namespace {
-					$out = write_attribute($out, "xmlns", namespace_str(element.name.namespace)).map_err(|problem| Unrenderable(Diagnostic.{ problem: own_encode_problem(problem), location: Unavailable(GeneratedValue), path: DiagnosticOwnership.own_path(($path).map(|part| Key(part))) }))?
+					$out = write_attribute($out, "xmlns", namespace_str(element.name.namespace)).map_err(|problem| encode_error(problem, path))?
 					$default = element.name.namespace
 				}
 				if $first {
 					for declared in $declarations {
-						$out = write_attribute($out, declared.name, declared.value).map_err(|problem| Unrenderable(Diagnostic.{ problem: own_encode_problem(problem), location: Unavailable(GeneratedValue), path: DiagnosticOwnership.own_path(($path).map(|part| Key(part))) }))?
+						$out = write_attribute($out, declared.name, declared.value).map_err(|problem| encode_error(problem, path))?
 					}
 					$first = False
 				}
 				attributes = ordered(element.attributes, order)
 				if attributes.len() > 1 {
-					check_unique(attributes).map_err(|_| Unrenderable(Diagnostic.{ problem: own_encode_problem(DuplicateAttribute(written_name_of(attributes))), location: Unavailable(GeneratedValue), path: DiagnosticOwnership.own_path(($path).map(|part| Key(part))) }))?
+					check_unique(attributes).map_err(|_| encode_error(DuplicateAttribute(written_name_of(attributes)), path))?
 				}
 				for attribute in attributes {
 					if !is_ncname(attribute.name.local) {
@@ -1097,7 +1103,7 @@ render_with_table = |start, root, order, entries| {
 							Ok(p) => "${p}:${attribute.name.local}"
 							Err(_) => return unrenderable(UnboundNamespace(namespace_str(attribute.name.namespace)), $path)
 						}
-					$out = write_attribute($out, attribute_name, attribute.value).map_err(|problem| Unrenderable(Diagnostic.{ problem: own_encode_problem(problem), location: Unavailable(GeneratedValue), path: DiagnosticOwnership.own_path(($path).map(|part| Key(part))) }))?
+					$out = write_attribute($out, attribute_name, attribute.value).map_err(|problem| encode_error(problem, path))?
 				}
 				if element.children.is_empty() {
 					$out = $out.append('/').append('>')

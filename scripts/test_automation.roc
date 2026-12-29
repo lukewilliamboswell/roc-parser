@@ -36,15 +36,19 @@ check! = || {
 	# Compile the Roc side of local comparison tools without installing their oracles.
 	policy : { compiler_probes : List(Str) }
 	policy = Json.parse(Path.read_utf8!("scripts/automation-policy.json")?) ?? return Err(InvalidAutomationPolicy)
+	# roc-star and rocsat use mutable captures rejected by nightly.
+	star_header = "star: platform \"https://github.com/lukewilliamboswell/roc-star/releases/download/0.11.0/CYVGuRE8tBu5sCEK7mb8oXMksFtoehJiGtaqVx4FagCc.tar.zst\""
 	for application in policy.compiler_probes.concat(FuzzPlan.measurement_only.map(|name| "fuzz/${name}.roc")) {
-		_ = Process.run!(["roc", "check", application], ".", [], 60_000)?
+		compiler = if (Path.read_utf8!(Path.utf8(application))?.contains(star_header)) "roc-stable" else "roc"
+		_ = Process.run!([compiler, "check", application], ".", [], 60_000)?
 	}
 	for path in Path.list!("bench/roc")?.keep_if(|item| Path.display(item).ends_with(".roc")) {
-		if Path.read_utf8!(path)?.contains("app [") {
-			_ = Process.run!(["roc", "check", Path.display(path)], ".", [], 60_000)?
+		source = Path.read_utf8!(path)?
+		if source.contains("app [") {
+			compiler = if (source.contains(star_header)) "roc-stable" else "roc"
+			_ = Process.run!([compiler, "check", Path.display(path)], ".", [], 60_000)?
 		}
 	}
-	star_header = "star: platform \"https://github.com/lukewilliamboswell/roc-star/releases/download/0.11.0/CYVGuRE8tBu5sCEK7mb8oXMksFtoehJiGtaqVx4FagCc.tar.zst\""
 	for name in ["bench/roc/alloc.roc", "bench/roc/roc-syntax-alloc.roc", "scripts/roc_syntax/repros/var-join.roc"] {
 		if !Path.read_utf8!(Path.utf8(name))?.contains(star_header) {
 			return Err(UnreviewedPlatform(name))
