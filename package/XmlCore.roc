@@ -247,8 +247,10 @@ XmlCore := {
 
 	Metadata : { location : Diagnostic.Location, declaration : Try(Declaration, [Missing]) }
 
+	DecoderState : ChunkDecoder
+
 	## Configured byte decoder for the shared reader contract.
-	Decoder : Streaming.Decoder(ChunkDecoder, Event, [InvalidXml(StreamError)])
+	Decoder : Streaming.Decoder(DecoderState, Event, [InvalidXml(StreamError)])
 
 	## Construct a decoder and call `.read_iter(chunks)`, `.read_stream(source)`,
 	## or `.step({ bytes, end })`. Only source exhaustion supplies Final.
@@ -3588,7 +3590,7 @@ chunk_owned_attributes = |attributes| {
 
 # Namespace resolution consumes raw events individually, allowing its names and
 # attributes to transfer into resolved events without a second retained queue.
-ChunkDecoder := { batch : ChunkBatch }.{
+ChunkDecoder :: { batch : ChunkBatch }.{
 	metadata : ChunkDecoder -> XmlCore.Metadata
 	metadata = |current| { location: Text(current.batch.event_at), declaration: Box.unbox(current.batch.decoder.declaration) }
 }

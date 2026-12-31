@@ -30,8 +30,10 @@ JsonStream :: [].{
 	## A value cannot be represented as strict JSON within the writer limits.
 	WriteError : [InvalidJsonValue(Error)]
 
+	DecoderState(value) : State(value)
+
 	## Configure the private framing core with a format-owned record parser.
-	Decoder(value) : Streaming.Decoder(State(value), value, [InvalidJsonValue(Error)])
+	Decoder(value) : Streaming.Decoder(DecoderState(value), value, [InvalidJsonValue(Error)])
 	decoder : Props, ParseRecord(value) -> Decoder(value)
 	decoder = |props, parse| Streaming.decoder({ initial_state: new_state(), step: |state, bytes, end| Streaming.map_step_error(advance(props, parse, state, bytes, end), |error| InvalidJsonValue(error)), errors: props.errors })
 
@@ -42,10 +44,10 @@ JsonStream :: [].{
 
 }
 
-State(value) : { scanner : Scanner, workspace : JsonWorkspace(value) }
+State(value) :: { scanner : Scanner, workspace : JsonWorkspace(value) }
 
 new_state : () -> State(value)
-new_state = || { workspace: JsonWorkspace.empty(), scanner: { offset: 0, record_offset: 0, phase: Start, record: [], number: 1, line: 1, column: 1, record_line: 1, record_column: 1, previous_cr: False, string: False, escape: False, stack: [], comment: Normal, bom: 0, utf8_remaining: 0, utf8_low: 0x80, utf8_high: 0xBF } }
+new_state = || State.{ workspace: JsonWorkspace.empty(), scanner: { offset: 0, record_offset: 0, phase: Start, record: [], number: 1, line: 1, column: 1, record_line: 1, record_column: 1, previous_cr: False, string: False, escape: False, stack: [], comment: Normal, bom: 0, utf8_remaining: 0, utf8_low: 0x80, utf8_high: 0xBF } }
 
 Scanner : {
 	offset : U64,
@@ -133,7 +135,7 @@ record_result = |props, parse, state, consumed| {
 	text = Str.from_utf8(base.record) ?? ""
 	options = if (props.framing == Array) { ..props.json, bom: False } else props.json
 	parsed = parse(text, options, state.workspace)
-	next = { scanner: { ..reset(base), record_offset: base.offset }, workspace: parsed.workspace }
+	next = State.{ scanner: { ..reset(base), record_offset: base.offset }, workspace: parsed.workspace }
 	match parsed.result {
 		Ok(value) => { state: next, consumed, outcome: Item(value) }
 		Err(InvalidJsonValue(error)) => {
@@ -190,7 +192,7 @@ advance : JsonStream.Props, ParseRecord(value), State(value), List(U8), Streamin
 advance = |props, parse, initial, bytes, end| {
 	result = if (props.framing == Ndjson) ndjson_step(props, initial.scanner, bytes, end) else array_step(props, initial.scanner, bytes, end)
 	consumed = result.consumed
-	state = { scanner: { ..result.state, offset: result.state.offset + consumed }, workspace: initial.workspace }
+	state = State.{ scanner: { ..result.state, offset: result.state.offset + consumed }, workspace: initial.workspace }
 	match result.outcome {
 		Record => record_result(props, parse, state, consumed)
 		NeedInput => { state, consumed, outcome: NeedInput }

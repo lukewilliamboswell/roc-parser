@@ -182,6 +182,9 @@ JsonValue := [
 	## Configure output framing, key order, record size and chunk size. Framing defaults to NDJSON.
 	RecordWriteProps : JsonStream.WriteProps
 
+	## Opaque state carried by the JSON record decoder.
+	RecordDecoderState(value) : JsonStream.DecoderState(value)
+
 	## Read NDJSON records or top-level array items through the shared decoder.
 	record_decoder : RecordProps -> JsonStream.Decoder(JsonValue)
 	record_decoder = |props| JsonStream.decoder(props, parse_reusing)

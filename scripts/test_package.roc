@@ -31,6 +31,9 @@ test! = || {
 	for command in [
 		["roc", "version"],
 		["roc", "check", "package/main.roc"],
+		# Compare the package with itself so a private type in a public
+		# signature fails here, before it blocks the next patch release.
+		["roc", "bump", "--old", "package/main.roc", "--old-version", "1.0.0", "--expect", "1.0.1", "package/main.roc"],
 		["roc", "fmt", "--check", "package"],
 		["roc", "test", "package/main.roc"],
 		["scripts/check_literals.roc"],
