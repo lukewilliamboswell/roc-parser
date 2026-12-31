@@ -1,0 +1,45 @@
+= roc-parser 11.0.0
+
+== Upgrade from 10.0.0
+
+Update the `parser` URL in your application header.
+
+In both OFX dialects, put `CORRECTFITID` and `CORRECTACTION` directly
+inside the `STMTTRN` they describe. Both readers now report `InvalidParent`
+for a correction beside the transaction in `BANKTRANLIST`. Earlier versions
+could silently drop the correction. Writers reject extension elements whose
+parent violates the same placement rules. The SGML writer also preserves
+extension values without appending a line break to each one.
+
+The JSON, QIF and XML decoders now have named, opaque state types.
+If a signature spells out the JSON record scanner, use
+`JsonValue.RecordDecoderState(JsonValue)` for that state. The other names
+are `QIF.DecoderState`, `Xml.DecoderState` and
+`Xml.Namespaced.DecoderState`. Code that uses the decoder constructors
+and lets Roc infer the state type needs no changes.
+
+This is a major release because the state types changed and Roc cannot
+extract the complete public API from 10.0.0. The package checks now
+verify that future versions can use this release as a comparison baseline.
+
+== Use this release
+
+Use the compiler listed under Compilers. Save this example as `main.roc`.
+
+[source,roc]
+----
+app [main!] {
+    cli: platform "https://github.com/roc-lang/basic-cli/releases/download/0.29.0/9WyaGWRAjfxQYBS6Q1BkXR3F1mauDvLUzQDaQmLVAWWC.tar.zst",
+    parser: "{package-url}",
+}
+
+import cli.Stdout
+import parser.CSV
+
+main! = |_args| {
+    table = CSV.parse_str("id,name\n1,Ada\n", {})?
+    Stdout.line!(table.records.len().to_str())
+}
+----
+
+Run `roc main.roc`. The program prints `2` because both lines are records.
