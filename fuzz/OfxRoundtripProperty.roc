@@ -27,7 +27,7 @@ test = |choices| {
 	Fuzz.keep
 }
 
-property_target = Fuzz.target_with({ name: "ofx-roundtrip", examples: [], generator: Fuzz.raw_bytes, test, show: |bytes| Str.inspect(bytes) })
+property_target = Fuzz.target_with({ name: "ofx-roundtrip", examples: [Fuzz.example({ name: "bank-replacement", revision: "1", make: || [2.U8, 0] }), Fuzz.example({ name: "card-deletion", revision: "1", make: || [3.U8, 3] })], generator: Fuzz.raw_bytes, test, show: |bytes| Str.inspect(bytes) })
 
 OfxRoundtripProperty :: [].{
 	target = property_target

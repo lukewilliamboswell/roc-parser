@@ -68,6 +68,9 @@ Xml := { declaration : Try(XmlCore.Declaration, [Missing]), root : XmlCore.Node 
 	## The current location and the optional XML declaration.
 	Metadata : XmlCore.Metadata
 
+	## Opaque state carried by the XML event decoder.
+	DecoderState : XmlCore.DecoderState
+
 	## An incremental reader that turns UTF-8 chunks into XML events.
 	Decoder : XmlCore.Decoder
 

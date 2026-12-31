@@ -4,6 +4,9 @@
 Use the https://github.com/lukewilliamboswell/roc-parser/releases[published release records] for package URLs, compiler requirements and upgrade instructions.
 Choose a final release for normal use; preview releases may change their APIs.
 
+Read the {src}/docs/releases/11.0.0.adoc[11.0.0 upgrade notes] for OFX
+correction fields and the JSON, QIF and XML decoder state types.
+
 Read the {src}/docs/releases/10.0.0.adoc[10.0.0 upgrade notes] for the
 UTF-8 parser error type rename and Roc nightly compatibility.
 

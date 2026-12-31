@@ -51,6 +51,9 @@ XmlNamespaced := { declaration : Try(XmlCore.Declaration, [Missing]), root : Xml
 	## A lexical event with expanded names and ordered attribute ranges.
 	SourceEvent : XmlNsCore.SourceEvent
 
+	## Opaque state carried by the namespace-aware XML decoder.
+	DecoderState : XmlNsCore.DecoderState
+
 	## A UTF-8 chunk decoder that emits namespace-resolved events.
 	Decoder : XmlNsCore.Decoder
 

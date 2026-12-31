@@ -96,6 +96,9 @@ QIF := { events : List(QIF.Event) }.{
 		},
 	)
 
+	## Opaque scanner state shared by raw-event and transaction decoders.
+	DecoderState :: { props : Props, offset : U64, line_number : U64, column : U64, line_start : U64, line_bytes : List(U8), skip_lf : Bool, fields : List(Field), section : Str, account : Str, record_at : Location, record_bytes : U64, done : Bool }
+
 	## Configured raw-event decoder. Scanner buffers and coordinates are private.
 	Decoder : Streaming.Decoder(DecoderState, Event, [InvalidQif(Error)])
 
@@ -304,12 +307,10 @@ QIF := { events : List(QIF.Event) }.{
 
 }
 
-DecoderState :: { props : QIF.Props, offset : U64, line_number : U64, column : U64, line_start : U64, line_bytes : List(U8), skip_lf : Bool, fields : List(QIF.Field), section : Str, account : Str, record_at : QIF.Location, record_bytes : U64, done : Bool }
+initial_qif : QIF.Props -> QIF.DecoderState
+initial_qif = |props| QIF.DecoderState.{ props, offset: 0, line_number: 1, column: 1, line_start: 0, line_bytes: [], skip_lf: False, fields: [], section: "", account: "", record_at: { offset: 0, line: 1, column: 1 }, record_bytes: 0, done: False }
 
-initial_qif : QIF.Props -> DecoderState
-initial_qif = |props| DecoderState.{ props, offset: 0, line_number: 1, column: 1, line_start: 0, line_bytes: [], skip_lf: False, fields: [], section: "", account: "", record_at: { offset: 0, line: 1, column: 1 }, record_bytes: 0, done: False }
-
-qif_step : DecoderState, List(U8), Streaming.InputEnd -> Streaming.Step(DecoderState, QIF.Event, QIF.Error)
+qif_step : QIF.DecoderState, List(U8), Streaming.InputEnd -> Streaming.Step(QIF.DecoderState, QIF.Event, QIF.Error)
 qif_step = |initial, bytes, end| {
 	encoding = initial.props.encoding
 	step_with_decode(initial, bytes, end, |part, _| Streaming.decode_text(part, encoding))
@@ -339,7 +340,7 @@ encode_event = |state, event, props| {
 	Ok({ state: next, bytes })
 }
 
-typed_step : DecoderState, List(U8), Streaming.InputEnd -> Streaming.Step(DecoderState, QIF.TransactionEvent, QIF.Error)
+typed_step : QIF.DecoderState, List(U8), Streaming.InputEnd -> Streaming.Step(QIF.DecoderState, QIF.TransactionEvent, QIF.Error)
 typed_step = |state, bytes, end| {
 	raw = qif_step(state, bytes, end)
 	outcome = match raw.outcome {
@@ -384,12 +385,12 @@ parse_core = |bytes, props, decode| {
 # coordinates stay local until a public decoder step returns.
 LineState : { fields : List(QIF.Field), section : Str, account : Str, record_at : QIF.Location }
 
-decoder_at : QIF.Props, LineState, U64, U64, U64, U64, List(U8), Bool, U64 -> DecoderState
+decoder_at : QIF.Props, LineState, U64, U64, U64, U64, List(U8), Bool, U64 -> QIF.DecoderState
 decoder_at = |props, state, offset, line_number, column, line_start, line_bytes, skip_lf, record_bytes| {
-	DecoderState.{ props, offset, line_number, column, line_start, line_bytes, skip_lf, record_bytes, fields: state.fields, section: state.section, account: state.account, record_at: state.record_at, done: False }
+	QIF.DecoderState.{ props, offset, line_number, column, line_start, line_bytes, skip_lf, record_bytes, fields: state.fields, section: state.section, account: state.account, record_at: state.record_at, done: False }
 }
 
-step_with_decode : DecoderState, List(U8), Streaming.InputEnd, (List(U8), U64 -> Try(Str, [BadEncoding(Streaming.EncodingError)])) -> Streaming.Step(DecoderState, QIF.Event, QIF.Error)
+step_with_decode : QIF.DecoderState, List(U8), Streaming.InputEnd, (List(U8), U64 -> Try(Str, [BadEncoding(Streaming.EncodingError)])) -> Streaming.Step(QIF.DecoderState, QIF.Event, QIF.Error)
 step_with_decode = |initial, bytes, end, decode| {
 	if initial.done {
 		return { state: initial, consumed: 0, outcome: Done }
@@ -510,10 +511,10 @@ step_with_decode = |initial, bytes, end, decode| {
 	{ state: terminal(decoder_at(props, $line_state, $offset, $line_number, $column, $line_start, $line_bytes, $skip_lf, $record_bytes)), consumed: $pos, outcome: Done }
 }
 
-terminal : DecoderState -> DecoderState
+terminal : QIF.DecoderState -> QIF.DecoderState
 terminal = |s| { ..s, line_bytes: [], fields: [], section: "", account: "", done: True }
 
-located_problem : DecoderState, QIF.Problem -> QIF.Error
+located_problem : QIF.DecoderState, QIF.Problem -> QIF.Error
 located_problem = |s, problem| Diagnostic.{ location: source_location({ offset: s.offset, line: s.line_number, column: s.column }), path: [], problem: problem }
 
 process_line : LineState, List(U8), QIF.Location, QIF.Props, (List(U8), U64 -> Try(Str, [BadEncoding(Streaming.EncodingError)])) -> { state : LineState, result : [Continue, Emitted(QIF.Event), Error(QIF.Error)] }

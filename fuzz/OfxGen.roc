@@ -9,6 +9,8 @@ OfxGen :: [].{
 		pick = |index| (choices.get(index) ?? 0).to_u64()
 		card = pick(0) % 2 == 1
 		sgml = pick(1) % 2 == 1
+		corrects = pick(0) % 4 >= 2
+		action = if (pick(1) % 4 >= 2) "DELETE" else "REPLACE"
 		header = { old_uid: "NONE", new_uid: "NONE", server_date: "20000101000000", language: "ENG", org: "", fid: "" }
 		account = { bank_id: if (card) "" else "001", branch_id: "", account_id: "000123", account_type: if (card) "" else "CHECKING", key: "" }
 		context = { kind: if (card) CreditCard else Bank, currency: "AUD", account, start: "20260101", end: "20260201", transaction_id: "0", status: { code: "0", severity: "INFO", message: "" }, header }
@@ -16,7 +18,11 @@ OfxGen :: [].{
 		var $index = 0
 		while $index < pick(2) % 8 + 1 {
 			name = ["Roc", "Café", "A & B", "Euro €", "<shop>"].get(pick(3 + $index) % 5) ?? "Roc"
-			$transactions = $transactions.append({ type: "DEBIT", posted: "20260103120000[-5:EST]", amount: "-${pick(8 + $index).to_str()}.00", id: "000${$index.to_str()}", name, memo: "Note", check_number: "", extensions: [] })
+			extensions = if (corrects and $index == 0) [
+				Element({ name: "CORRECTFITID", attributes: [], children: [Text("0907")] }),
+				Element({ name: "CORRECTACTION", attributes: [], children: [Text(action)] }),
+			] else []
+			$transactions = $transactions.append({ type: "DEBIT", posted: "20260103120000[-5:EST]", amount: "-${pick(8 + $index).to_str()}.00", id: "000${$index.to_str()}", name, memo: "Note", check_number: "", extensions })
 			$index = $index + 1
 		}
 		balance = { amount: "100.00", as_of: "20260201" }
@@ -27,7 +33,8 @@ OfxGen :: [].{
 		stmt = if (card) "CCSTMTRS" else "STMTRS"
 		acct = if (card) "CCACCTFROM" else "BANKACCTFROM"
 		bank = if (card) "" else leaf("BANKID", "001")
-		records = Str.join_with($transactions.map(|t| "<STMTTRN>${leaf("TRNTYPE", t.type)}${leaf("DTPOSTED", t.posted)}${leaf("TRNAMT", t.amount)}${leaf("FITID", t.id)}${leaf("NAME", t.name)}${leaf("MEMO", t.memo)}</STMTTRN>"), "")
+		correction = if (sgml) "<CORRECTFITID>0907<CORRECTACTION>${action}" else "<CORRECTFITID>0907</CORRECTFITID><CORRECTACTION>${action}</CORRECTACTION>"
+		records = Str.join_with($transactions.map(|t| "<STMTTRN>${leaf("TRNTYPE", t.type)}${leaf("DTPOSTED", t.posted)}${leaf("TRNAMT", t.amount)}${leaf("FITID", t.id)}${if (t.extensions.is_empty()) "" else correction}${leaf("NAME", t.name)}${leaf("MEMO", t.memo)}</STMTTRN>"), "")
 		body = "<OFX><SIGNONMSGSRSV1><SONRS><STATUS>${leaf("CODE", "0")}${leaf("SEVERITY", "INFO")}</STATUS>${leaf("DTSERVER", "20000101000000")}${leaf("LANGUAGE", "ENG")}</SONRS></SIGNONMSGSRSV1><${group}><${wrap}>${leaf("TRNUID", "0")}<STATUS>${leaf("CODE", "0")}${leaf("SEVERITY", "INFO")}</STATUS><${stmt}>${leaf("CURDEF", "AUD")}<${acct}>${bank}${leaf("ACCTID", "000123")}${if (card) "" else leaf("ACCTTYPE", "CHECKING")}</${acct}><BANKTRANLIST>${leaf("DTSTART", "20260101")}${leaf("DTEND", "20260201")}${records}</BANKTRANLIST><LEDGERBAL>${leaf("BALAMT", balance.amount)}${leaf("DTASOF", balance.as_of)}</LEDGERBAL></${stmt}></${wrap}></${group}></OFX>"
 		prefix = if (sgml) "OFXHEADER:100\r\nDATA:OFXSGML\r\nVERSION:102\r\nSECURITY:NONE\r\nENCODING:UTF-8\r\nCHARSET:NONE\r\nCOMPRESSION:NONE\r\nOLDFILEUID:NONE\r\nNEWFILEUID:NONE\r\n\r\n" else "<?xml version=\"1.0\" encoding=\"UTF-8\"?><?OFX OFXHEADER=\"200\" VERSION=\"203\" SECURITY=\"NONE\" OLDFILEUID=\"NONE\" NEWFILEUID=\"NONE\"?>"
 		{ bytes: "${prefix}${body}".to_utf8(), expected }

@@ -1568,8 +1568,8 @@ escape = |value| value.replace_each("&", "&amp;").replace_each("<", "&lt;").repl
 scalar : Str, Str, OFX.Syntax -> Str
 scalar = |name, value, syntax| if (value.is_empty()) "" else "<${name}>${escape(value)}${if (syntax == Xml203) "</${name}>" else ""}\n"
 
-node_xml : Xml.Node, OFX.Syntax, U64 -> Try(Str, OFX.Problem)
-node_xml = |node, syntax, depth| match node {
+node_xml : Xml.Node, { syntax : OFX.Syntax, depth : U64, parent : Str } -> Try(Str, OFX.Problem)
+node_xml = |node, { syntax, depth, parent }| match node {
 	Text(value) => if (valid_text(value)) Ok(escape(value)) else Err(InvalidExtensionText(value))
 	Element(element) => {
 		if depth >= 64 {
@@ -1584,11 +1584,19 @@ node_xml = |node, syntax, depth| match node {
 		if syntax == Sgml102 and !aggregate_tag(element.name) and !leaf_tag(element.name) {
 			return Err(UnknownSgmlExtension(element.name))
 		}
+		if leaf_tag(parent) {
+			return Err(NestedScalar)
+		}
+		if !placement(element.name, parent) {
+			return Err(InvalidParent({ element: element.name, parent }))
+		}
 		var $body = ""
 		for child in element.children {
-			$body = Str.concat($body, node_xml(child, syntax, depth + 1)?)
+			$body = Str.concat($body, node_xml(child, { syntax, depth: depth + 1, parent: element.name })?)
 		}
-		Ok("<${element.name}>${$body}${if (syntax == Sgml102 and leaf_tag(element.name)) "\n" else "</${element.name}>"}")
+		# The next tag closes an SGML leaf. A separator here would become
+		# part of the extension's text each time the statement is encoded.
+		Ok("<${element.name}>${$body}${if (syntax == Sgml102 and leaf_tag(element.name)) "" else "</${element.name}>"}")
 	}
 }
 
@@ -1738,6 +1746,62 @@ expect {
 	expected == actual and expected.last() == Ok(Ok(Finished({ emitted_items: 4, rejected_records: 0 })))
 }
 
+## Preserve the correction target and action through an XML to SGML round trip.
+expect {
+	source = sample_xml.replace_first("</FITID>", "</FITID><CORRECTFITID>00002</CORRECTFITID><CORRECTACTION>REPLACE</CORRECTACTION>")
+	document = OFX.parse_str(source, {})?
+	correcting = document.statements.first()?.transactions.first()?
+	sgml = OFX.encode(document, { syntax: Sgml102 })?
+	correcting.extensions == [
+		Element({ name: "CORRECTFITID", attributes: [], children: [Text("00002")] }),
+		Element({ name: "CORRECTACTION", attributes: [], children: [Text("REPLACE")] }),
+	] and OFX.parse_bytes(sgml, {}) == Ok(document)
+}
+
+## A writer must reject correction fields placed inside another extension.
+expect {
+	document = OFX.parse_str(sample_xml, {})?
+	statement = document.statements.first()?
+	first = statement.transactions.first()?
+	[("CORRECTFITID", "00002"), ("CORRECTACTION", "DELETE")].all(
+		|(field_name, value)| {
+			field_node = Element({ name: field_name, attributes: [], children: [Text(value)] })
+			nested = Element({ name: "PAYEE", attributes: [], children: [field_node] })
+			invalid = OFX.{ statements: [{ ..statement, transactions: [{ ..first, extensions: [nested] }] }] }
+			[OFX.encode(invalid, {}), OFX.encode(invalid, { syntax: Sgml102 })].all(
+				|result| match result {
+					Err(InvalidOfx(error)) => error.problem == InvalidParent({ element: field_name, parent: "PAYEE" })
+					_ => False
+				},
+			)
+		},
+	)
+}
+
+## Correction fields belong directly to a transaction in both OFX dialects.
+expect {
+	document = OFX.parse_str(sample_xml, {})?
+	sgml = Str.from_utf8(OFX.encode(document, { syntax: Sgml102 })?)?
+	[("CORRECTFITID", "00002"), ("CORRECTACTION", "REPLACE")].all(
+		|(field_name, value)| {
+			xml = sample_xml.replace_first("</BANKTRANLIST>", "<${field_name}>${value}</${field_name}></BANKTRANLIST>")
+			sgml_source = sgml.replace_first("</BANKTRANLIST>", "<${field_name}>${value}</BANKTRANLIST>")
+			[xml, sgml_source].all(
+				|source| {
+					bytes = source.to_utf8()
+					full = OFX.parse_bytes(bytes, {})
+					stream = OFX.decoder({}).collect(bytes.iter().map(|byte| [byte]))
+					match (full, stream) {
+						(Err(InvalidOfx(first)), Err(InvalidOfx(second))) =>
+							first.problem == InvalidParent({ element: field_name, parent: "BANKTRANLIST" }) and first == second
+						_ => False
+					}
+				},
+			)
+		},
+	)
+}
+
 expect {
 	invalid = sample_xml.replace_each("-12.30", "bad")
 	reported = List.from_iter((OFX.decoder({ errors: { policy: ReportInvalidRecords } })).read_iter([invalid.to_utf8()].iter()))
@@ -1782,7 +1846,7 @@ placement = |name, parent| match name {
 	"DTSERVER" | "LANGUAGE" | "USERKEY" => parent == "SONRS"
 	"FI" => parent == "SONRS"
 	"ORG" | "FID" => parent == "FI"
-	"TRNTYPE" | "DTPOSTED" | "TRNAMT" | "FITID" | "CHECKNUM" | "MEMO" => parent == "STMTTRN"
+	"TRNTYPE" | "DTPOSTED" | "TRNAMT" | "FITID" | "CORRECTFITID" | "CORRECTACTION" | "CHECKNUM" | "MEMO" => parent == "STMTTRN"
 	"BANKID" | "BRANCHID" => parent == "BANKACCTFROM" or parent == "BANKACCTTO"
 	"ACCTID" | "ACCTTYPE" | "ACCTKEY" => ["BANKACCTFROM", "BANKACCTTO", "CCACCTFROM", "CCACCTTO"].contains(parent)
 	"BALAMT" | "DTASOF" => parent == "LEDGERBAL" or parent == "AVAILBAL"
@@ -1815,6 +1879,7 @@ expect {
 transaction_text : OFX.Transaction, OFX.Syntax -> Try(Str, OFX.Problem)
 transaction_text = |value, syntax| {
 	var $body = "<STMTTRN>"
+	extension = { syntax, depth: 0.U64, parent: "STMTTRN" }
 	var $extensions = value.extensions
 	for pair in [("TRNTYPE", value.type), ("DTPOSTED", value.posted), ("TRNAMT", value.amount), ("FITID", value.id), ("CHECKNUM", value.check_number), ("NAME", value.name), ("MEMO", value.memo)] {
 		while !$extensions.is_empty() {
@@ -1823,13 +1888,13 @@ transaction_text = |value, syntax| {
 				break
 			}
 			node = $extensions.first() ?? Text("")
-			$body = Str.concat($body, node_xml(node, syntax, 0)?)
+			$body = Str.concat($body, node_xml(node, extension)?)
 			$extensions = $extensions.drop_first(1)
 		}
 		$body = Str.concat($body, scalar(pair.0, pair.1, syntax))
 	}
 	for node in $extensions {
-		$body = Str.concat($body, node_xml(node, syntax, 0)?)
+		$body = Str.concat($body, node_xml(node, extension)?)
 	}
 	Ok("${$body}</STMTTRN>\n")
 }

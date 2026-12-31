@@ -120,8 +120,10 @@ XmlNsCore := {
 	## Chunked namespace errors retain original byte positions.
 	StreamError : [InvalidXml(XmlCore.StreamError), InvalidNamespace(NamespaceProblem)]
 
+	DecoderState : NamespaceChunkState
+
 	## Configured namespace-aware decoder for the shared reader contract.
-	Decoder : Streaming.Decoder(NamespaceChunkState, Event, StreamError)
+	Decoder : Streaming.Decoder(DecoderState, Event, StreamError)
 
 	## Call `.read_iter(chunks)`, `.read_stream(source)`, or `.step({ bytes, end })`.
 	decoder : XmlCore.StreamProps -> Decoder
@@ -1947,8 +1949,8 @@ expect {
 }
 expect problem_of("<a:·x xmlns:a='urn:a'/>") == Ok(NotAQName("a:·x"))
 
-## Transparent private state lets ownership move through the opaque shared decoder.
-NamespaceChunkState := { inner : XmlCore.NamespaceDecoder, scope : Scope, done : Bool }.{
+## Only metadata crosses the boundary of the namespace decoder.
+NamespaceChunkState :: { inner : XmlCore.NamespaceDecoder, scope : Scope, done : Bool }.{
 	metadata : NamespaceChunkState -> XmlCore.Metadata
 	metadata = |state| state.inner.metadata()
 }
